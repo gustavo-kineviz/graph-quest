@@ -1,5 +1,7 @@
 # Graph Quest
 
+https://github.com/user-attachments/assets/d88f8d01-7aee-460c-ab72-e3005ceec8f7
+
 See every Claude Code session and subagent on one live map, and steer them from it.
 
 Each session is a node in a ring with the tools it just used and the subagents it
