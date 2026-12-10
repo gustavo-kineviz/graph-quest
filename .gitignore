@@ -1,0 +1,14 @@
+node_modules/
+__pycache__/
+*.pyc
+*.bak*
+.DS_Store
+# personal settings and data never live in the repo:
+#   ~/.config/agent-harness/   (config.json, sprites/)
+#   ~/.local/share/agent-harness/   (events.jsonl, uploads, tokens)
+
+# built map: bundles kineviz.gl (own licence), build it locally (see README)
+viewer/static/map.js
+viewer/static/map.css
+viewer/static/*.woff2
+viewer/static/KINEVIZ_GL_*

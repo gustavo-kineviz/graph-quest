@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Swarm</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #1C1D20; --panel: #232429; --panel2: #2A2B31; --line: #34353D;
+    --text: #ECECF0; --sub: #9EA0A8; --dim: #6C6E78;
+    --brand: #4A36EC; --work: #8B7DFF; --turn: #FFD640; --fail: #FF8C26; --idle: #85878F;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, "Noto Sans", sans-serif; overflow: hidden; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--work); }
+  button.on { background: rgba(74,54,236,.28); border-color: var(--brand); color: #fff; }
+  #app { display: grid; height: 100vh; grid-template-columns: 1fr 380px;
+    grid-template-rows: auto 1fr var(--bh, 38vh); gap: 12px; padding: 12px 16px 14px; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; }
+  header h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  header .stats { display: flex; gap: 18px; color: var(--sub); }
+  header .stats b { color: var(--text); font-weight: 600; }
+  header .live { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--work); font-weight: 600; }
+  header .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--work); box-shadow: 0 0 8px var(--work); }
+  header .live.off { color: var(--fail); } header .live.off i { background: var(--fail); box-shadow: none; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 0; }
+  #mapcard { position: relative; display: flex; flex-direction: column; overflow: hidden; }
+  #maphead { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+  #maphead .t { font-weight: 650; } #maphead .s { color: var(--sub); }
+  #tools { margin-left: auto; display: flex; gap: 0; }
+  #tools button { border-radius: 0; margin-left: -1px; }
+  #layoutSel { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+    padding: 3px 6px; margin-right: 8px; cursor: pointer; }
+  #layoutSel:hover { border-color: var(--work); }
+  #tools button:first-of-type { border-radius: 6px 0 0 6px; } #tools button:last-child { border-radius: 0 6px 6px 0; }
+  #mapwrap { position: relative; flex: 1; min-height: 0; }
+  #gl { position: absolute; inset: 0; }
+  #legend { display: flex; gap: 16px; padding: 8px 14px; color: var(--sub); font-size: 12px; }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid; margin-right: 6px; vertical-align: -1px; }
+  #tip { position: absolute; pointer-events: none; background: rgba(20,21,24,.95); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 9px; font-size: 12px; max-width: 360px; display: none; z-index: 5; }
+  #side { overflow-y: auto; padding: 10px; }
+  #newpop { position: absolute; top: 40px; right: 10px; z-index: 20; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px; display: none; flex-direction: column; gap: 8px; width: 300px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  #newpop.on { display: flex; }
+  #newpop label { font-size: 12px; color: var(--sub); display: flex; flex-direction: column; gap: 4px; }
+  #newpop select, #newpop input, #renameIn { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; }
+  #newpop .row { display: flex; gap: 8px; justify-content: flex-end; }
+  #newnote { font-size: 12px; min-height: 1em; color: var(--sub); }
+  #grpbar { display: flex; gap: 8px; align-items: center; margin: -4px 0 10px; }
+  #bMove { cursor: grab; touch-action: none; user-select: none; }
+  #bMove.drag { cursor: grabbing; background: rgba(74,54,236,.28); border-color: var(--brand); }
+  #renameIn { font-size: 16px; font-weight: 650; width: 100%; box-sizing: border-box; }
+  h2 .ren { cursor: text; }
+  #mapRename { position: fixed; z-index: 30; width: 260px; transform: translate(-50%, 8px); font: inherit; font-size: 15px; font-weight: 650;
+    color: var(--text); background: var(--panel2); border: 1px solid var(--brand); border-radius: 6px; padding: 6px 8px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  .role { border: 1px solid var(--line); border-left: 3px solid var(--idle); border-radius: 8px; padding: 9px 11px;
+    margin-bottom: 8px; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; background: var(--panel2); }
+  .role:hover { border-color: var(--work); }
+  .role.sel { box-shadow: 0 0 0 1px var(--brand); }
+  .role .n { font-weight: 650; } .role .m { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+  .role > div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .role .st { font-size: 12px; font-weight: 600; } .role .d { color: var(--sub); font-size: 12px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; grid-column: 1 / 3; }
+  .role .r { text-align: right; color: var(--sub); font-size: 11.5px; }
+  .role.agent { margin-left: 18px; }
+  /* Optional sprite per card: party member = main chat, NPC = subagent. Walks only while working. */
+  .role.has-spr { grid-template-columns: auto 1fr auto; } .role.has-spr .d { grid-column: 2 / 4; }
+  .spr { grid-row: 1 / 4; align-self: center; width: calc(var(--w) * 1.5px); height: calc(var(--h) * 1.5px);
+    background-repeat: no-repeat; background-size: calc(var(--w) * var(--f) * 1.5px) auto; image-rendering: pixelated;
+    background-position-x: 0; }
+  .spr.walk { animation: sprWalk calc(var(--n) * 170ms) steps(var(--n)) infinite; }
+  @keyframes sprWalk { from { background-position-x: calc(var(--w) * var(--s) * -1.5px); }
+    to { background-position-x: calc(var(--w) * (var(--s) + var(--n)) * -1.5px); } }
+  .role.avail { border-style: dashed; border-left-style: dashed; opacity: .75; background: transparent; }
+  .grp { color: var(--dim); font-size: 12px; margin: 14px 2px 8px; }
+  .w { color: var(--work); } .y { color: var(--turn); } .g { color: var(--idle); } .o { color: var(--fail); }
+  #detail .top { display: flex; align-items: flex-start; gap: 10px; }
+  #detail h2 { margin: 0; font-size: 18px; } #detail .meta { color: var(--sub); font-size: 12px; margin: 4px 0 10px; word-break: break-all; }
+  #detail .close { margin-left: auto; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--sub); padding: 6px 10px; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--brand); background: none; }
+  .ev { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 5px 2px; border-bottom: 1px solid #2c2d33; font-size: 12px; }
+  .ev .tm { color: var(--dim); font-variant-numeric: tabular-nums; } .ev .x { color: var(--sub); word-break: break-word; }
+  .ev .who { color: var(--work); }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; font-size: 12.5px; margin-bottom: 14px; }
+  .kv div:nth-child(odd) { color: var(--sub); }
+  .bar { display: grid; grid-template-columns: 130px 1fr 34px; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+  .bar span:nth-child(2) { height: 8px; background: var(--brand); border-radius: 2px; }
+  .bar span:last-child { color: var(--sub); text-align: right; }
+  #bottom { grid-column: 1 / -1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  /* Drag the strip above the bottom panel to resize it; double-click resets. */
+  #bgrip { position: absolute; top: 0; left: 0; right: 0; height: 7px; cursor: ns-resize; z-index: 4; touch-action: none; }
+  #bgrip::after { content: ''; position: absolute; left: 50%; top: 2px; width: 44px; height: 3px; margin-left: -22px;
+    border-radius: 2px; background: var(--line); }
+  #bgrip:hover::after, #bgrip.drag::after { background: var(--work); }
+  body.rsz, body.rsz * { cursor: ns-resize !important; user-select: none; }
+  /* Right panel hidden: the map and the bottom panel take the full width. */
+  #app.noside { grid-template-columns: 1fr; } #app.noside #side { display: none; }
+  #bottom .tabs { padding: 4px 10px 0; margin: 0; }
+  #bottom .chip { margin-left: auto; align-self: center; font-size: 12px; color: var(--sub); }
+  #list { overflow-y: auto; padding: 4px 14px; flex: 1; }
+  #list .ev { grid-template-columns: 62px 220px 1fr; }
+  .empty { color: var(--dim); padding: 14px 2px; }
+  /* One bottom height for every mode (selecting a node must not resize the page). */
+  #chatpane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 14px 10px; }
+  #chatpane[hidden], #list[hidden] { display: none; }
+  #chatlog { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  #chatlog .msg { max-width: 920px; }
+  #chatlog .msg.you { margin-left: auto; max-width: 720px; }
+  #chatnew { align-self: center; margin-top: -34px; position: relative; font-size: 12px; border-color: var(--brand); display: none; }
+  #chatnew.on { display: block; }
+  #composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+  #reply { flex: 1; resize: vertical; min-height: 44px; max-height: 30vh; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px; font: inherit; }
+  #composer button { padding: 8px 16px; }
+  #chatnote { font-size: 12px; min-height: 1em; margin-top: 4px; }
+  #chatpane.drop { outline: 2px dashed var(--brand); outline-offset: -4px; border-radius: 10px; background: rgba(74,54,236,.08); }
+  #bAttach { padding: 8px 10px; }
+  #views { display: flex; gap: 0; } #views button { border-radius: 0; margin-left: -1px; }
+  #views button:first-child { border-radius: 6px 0 0 6px; } #views button:last-child { border-radius: 0 6px 6px 0; }
+  .xtab { grid-column: 1 / -1; grid-row: 2 / 4; min-height: 0; }
+  .mc-bar { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }
+  .mc-bar .l { color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mc-bar .v { color: var(--sub); font-variant-numeric: tabular-nums; }
+  .mc-bar .track { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; } .mc-bar .track i { display: block; height: 100%; border-radius: 4px; }
+  .mc-row { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 3px 2px; } .mc-row > i { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+  .mc-row .r { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mc-card { border: 1px solid var(--line); border-left: 3px solid; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: var(--panel2); cursor: pointer; }
+  .hl { display: grid; grid-template-columns: 1fr 380px; gap: 12px; height: 100%; }
+  .hl-map { position: relative; display: flex; flex-direction: column; overflow: hidden; }
+  .hl-top { display: flex; align-items: center; gap: 10px; } .hl-top h2 { margin: 0; font-size: 17px; } .hl-top button { margin-left: auto; }
+  .hl-panel p { font-size: 12.5px; } .hl-route { border: 1px solid var(--line); border-left: 3px solid; border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 12.5px; background: var(--panel2); }
+  .hl-route div + div { margin-top: 3px; } .g { color: var(--sub); }
+  .msg { word-break: break-word; font-size: 12.5px; padding: 7px 9px; border-radius: 8px; margin: 6px 0; }
+  .msg p { margin: 4px 0; } .msg ul, .msg ol { margin: 4px 0; padding-left: 18px; } .msg li { margin: 2px 0; }
+  .msg code { background: #1C1D20; border-radius: 3px; padding: 0 4px; font-size: 11.5px; }
+  .msg pre { background: #1C1D20; border-radius: 6px; padding: 6px 8px; overflow-x: auto; font-size: 11.5px; white-space: pre; }
+  .msg table { border-collapse: collapse; margin: 6px 0; font-size: 12px; display: block; overflow-x: auto; }
+  .msg th, .msg td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+  .msg th { background: #1C1D20; }
+  .msg .h { font-weight: 650; margin: 6px 0 2px; } .msg a { color: var(--work); }
+  .msg blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--brand); color: var(--sub); }
+  .msg .who { font-size: 11px; color: var(--sub); margin-bottom: 2px; font-weight: 600; }
+  .msg.you { background: rgba(74,54,236,.18); border: 1px solid rgba(74,54,236,.45); margin-left: 24px; }
+  .msg.claude { background: var(--panel2); border: 1px solid var(--line); margin-right: 12px; }
+  .pending { border: 1px solid var(--turn); border-radius: 8px; padding: 8px 10px; margin: 6px 0 8px; font-size: 12.5px; }
+  .role .open { grid-column: 1 / 3; justify-self: start; margin-top: 4px; font-size: 12px; padding: 2px 9px; border-color: var(--turn); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.arm { border-color: var(--fail); color: var(--fail); }
+  .reply { font-size: 10.5px; color: var(--work); border: 1px solid var(--brand); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+  .rec { border: 1px solid var(--line); border-left: 3px solid #FF4D4D; border-radius: 8px; padding: 9px 11px; margin-bottom: 8px;
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; background: rgba(255,77,77,.08); }
+  .rec .n { font-weight: 650; } .rec .m { color: var(--dim); font-size: 11.5px; } .rec .r { color: var(--sub); font-size: 11.5px; text-align: right; }
+  .rec .d { grid-column: 1 / 3; color: var(--sub); font-size: 12px; word-break: break-all; }
+  .rec i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #FF4D4D; margin-right: 7px; vertical-align: 1px; animation: recblink 1.4s infinite; }
+  @keyframes recblink { 50% { opacity: .25; } }
+
+  /* Phone: one column, page scrolls, star map hidden (the session list is the useful part) */
+  @media (max-width: 760px) {
+    html, body { overflow: auto; height: auto; font-size: 14px; }
+    #app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 10px; padding: 10px 10px 16px; }
+    header { grid-column: 1; flex-wrap: wrap; gap: 8px 14px; }
+    header h1 { font-size: 20px; width: 100%; }
+    header .stats { gap: 12px; flex-wrap: wrap; }
+    header .live { margin-left: 0; }
+    #mapcard { display: none; }
+    #side { grid-column: 1; overflow: visible; }
+    #bottom { grid-column: 1; height: 65vh; }
+    #bgrip, #bSide { display: none; }
+    #app.chatmode > header { order: -2; }
+    #app.chatmode > #bottom { order: -1; height: 82vh; height: 82dvh; }
+    #chatpane { padding: 4px 8px 8px; }
+    #chatlog .msg.you { margin-left: 10px; }
+    #reply { font-size: 16px; }  /* no iOS/Android zoom on focus */
+    .xtab { grid-column: 1; grid-row: auto; }
+    .hl { grid-template-columns: minmax(0, 1fr); height: auto; }
+    .hl-map { height: 55vh; }
+    .role .d { white-space: normal; }
+    .role .open { padding: 6px 14px; font-size: 14px; }
+    #list { padding: 4px 8px; }
+    #list .ev { grid-template-columns: 52px minmax(0, 1fr); }
+    #list .ev > :nth-child(3) { grid-column: 2; }
+    .kv { grid-template-columns: 100px minmax(0, 1fr); }
+    .msg.you { margin-left: 10px; } .msg.claude { margin-right: 0; }
+  }
+</style>
+</head>
+<body>
+<script>
+// Remote (phone) access: the server sends swarm-remote instead of the token.
+// Holds the PIN-issued key in localStorage and adds it to same-origin requests.
+(() => {
+  if (!document.querySelector('meta[name=swarm-remote]')) return;
+  const key = localStorage.getItem('swarmKey') || '';
+  window.SWARM_KEY = key;
+  const drop = () => { localStorage.removeItem('swarmKey'); location.reload(); };
+  const f0 = window.fetch.bind(window);
+  window.fetch = (url, o = {}) => {
+    const same = typeof url === 'string' && url.startsWith('/');
+    if (!same || !key) return f0(url, o);
+    const r = f0(url, { ...o, headers: { ...(o.headers || {}), 'X-Swarm-Token': key } });
+    return r.then((res) => { if (res.status === 401) drop(); return res; });
+  };
+  const ES = window.EventSource;
+  window.EventSource = function (url, o) { return new ES(key && url.startsWith('/') ? url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) : url, o); };
+  if (key) return;
+  const box = document.createElement('div');
+  box.id = 'pin-gate';
+  box.innerHTML = '<form><div class="t">Agent Swarm</div><input type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" autofocus><button>Unlock</button><div class="m"></div></form>';
+  const st = document.createElement('style');
+  st.textContent = '#pin-gate{position:fixed;inset:0;z-index:99999;background:#111318;display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif;color:#ddd}#pin-gate form{display:flex;flex-direction:column;gap:12px;width:min(280px,80vw)}#pin-gate .t{font-size:22px;font-weight:600;text-align:center}#pin-gate input{font-size:24px;letter-spacing:6px;text-align:center;padding:10px;border-radius:8px;border:1px solid #444;background:#1b1e25;color:#fff}#pin-gate button{font-size:18px;padding:10px;border:0;border-radius:8px;background:#5b4bd6;color:#fff}#pin-gate .m{min-height:1.2em;text-align:center;color:#f08a7a;font-size:14px}';
+  document.head.appendChild(st);
+  document.body.appendChild(box);
+  box.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = box.querySelector('input'), msg = box.querySelector('.m');
+    msg.textContent = '...';
+    try {
+      const r = await f0('/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: inp.value }) });
+      const j = await r.json();
+      if (j.key) { localStorage.setItem('swarmKey', j.key); location.reload(); return; }
+      msg.textContent = r.status === 429 ? j.error : 'Wrong PIN' + (j.left != null ? ` (${j.left} left)` : '');
+    } catch { msg.textContent = 'No connection'; }
+    inp.value = ''; inp.focus();
+  });
+})();
+</script>
+<div id="app">
+  <header>
+    <h1>Agent Swarm</h1>
+    <nav id="views" style="display:none"><button data-v="agents" class="on">Agents</button></nav>
+    <div class="stats" id="hstats"></div>
+    <div class="live off" id="live"><i></i><span>connecting</span></div>
+  </header>
+
+  <section class="card" id="mapcard">
+    <div id="maphead">
+      <span class="t">Star map</span><span class="s" id="mapsum"></span>
+      <div id="tools">
+        <select id="layoutSel" title="Layout. Auto picks by how many sessions are on the map (L cycles)"></select>
+        <button id="bFit" title="Fit everything (F)">Fit</button>
+        <button id="bAvail" title="Agents defined in .claude/agents but not running">Available agents</button>
+        <button id="bIdle" class="on" title="Show sessions idle over 10 min">Idle sessions</button>
+        <button id="bNew" class="on" title="Open a new Claude Code chat in a terminal">+ New chat</button>
+        <button id="bSide" class="on" title="Show or hide the right panel (P)">Panel</button>
+      </div>
+      <div id="newpop">
+        <label>Model<select id="newModel"></select></label>
+        <label>Folder<input id="newCwd" list="newCwds" spellcheck="false"></label>
+        <datalist id="newCwds"></datalist>
+        <label>Name (optional)<input id="newName" spellcheck="false" placeholder="shows on the map"></label>
+        <div id="newnote"></div>
+        <div class="row"><button id="newCancel">Cancel</button><button id="newGo" class="on">Start</button></div>
+      </div>
+    </div>
+    <div id="mapwrap"><div id="gl"></div></div>
+    <div id="legend">
+      <span><i style="border-color:var(--work)"></i>Working</span>
+      <span><i style="border-color:var(--turn)"></i>Your turn</span>
+      <span><i style="border-color:var(--idle)"></i>Idle</span>
+      <span><i style="border-color:var(--fail)"></i>Tool failed</span>
+      <span><i style="border-color:var(--dim);border-style:dashed"></i>Available</span>
+      <span>✉ prompt / reply</span><span>☄ tool call</span><span>⇢ session to session</span>
+      <span style="margin-left:auto;color:var(--dim)">rendered with kineviz.gl · drag to pan · wheel to zoom · click for details</span>
+    </div>
+  </section>
+
+  <aside class="card" id="side"></aside>
+
+  <!-- extra tabs (config "extras_dir") get their container here -->
+
+  <section class="card" id="bottom">
+    <div id="bgrip" title="Drag to resize · double-click to reset"></div>
+    <div class="tabs" id="btabs">
+      <button data-t="chat" id="bChat" style="display:none">Chat</button>
+      <button data-t="timeline" class="on">Timeline</button>
+      <button data-t="failures">Failures</button>
+      <span class="chip" id="chip"></span>
+    </div>
+    <div id="list"></div>
+    <div id="chatpane" hidden>
+      <div id="chatlog"></div>
+      <button id="chatnew">↓ new messages</button>
+      <div id="chatpending"></div>
+      <div id="composer">
+        <button id="bAttach" title="Attach files or images (or drop / paste them here)">📎</button>
+        <input type="file" id="fileIn" multiple hidden>
+        <textarea id="reply" rows="2" placeholder="Reply · Enter sends · drop or paste files"></textarea>
+        <button id="bStop" style="display:none;border-color:var(--fail)" title="Press Esc in the session: stops what it is doing now">Stop</button>
+        <button id="bSend" class="on">Send</button>
+      </div>
+      <div id="chatnote" class="g"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Encoding: tier -> layer (you / sessions / subagents, top to bottom) + size;
+// state -> colour (Kineviz purple working, yellow your turn = the one
+// highlight, grey idle, orange failure); activity -> motion (spinning dashed
+// ring while running, glowing edge with travelling dots, ping per tool call).
+// Numbers (context, tokens, calls) are text, never size.
+// ---------------------------------------------------------------------------
+const COL = { work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26', idle: '#85878F' };
+const TURN_MS = 10 * 60e3, DROP_SESSION_MS = 6 * 3600e3, STUCK_MS = 30 * 60e3;
+const DROP_AGENT_MS = 15 * 60e3, DONE_AGENT_MS = 30e3, ENDED_MS = 4e3, FAIL_MS = 5e3;
+const PEER_MS = 15 * 60e3;
+const PING_MS = 800, MAX_EVENTS = 300, MAX_TIMELINE = 600;
+
+// ------------------------------- state ------------------------------------
+let sessions = new Map();          // id -> session
+let timeline = [];                 // newest last
+let pings = [];
+const titles = new Map(), titleTry = new Map();
+const defs = new Map();            // cwd -> [agent defs]
+const defTry = new Set();
+let selected = null;               // {kind, sid, aid?, name?}
+let opts = { avail: false, idle: true };
+let layoutDirty = false;
+let sideTab = 'activity', bottomTab = 'timeline';
+
+const now = () => Date.now();
+// Paths under your home folder show as ~/... (screenshots and screen shares don't leak your user name).
+const HOME_DIR = document.querySelector('meta[name=swarm-home]')?.content || '';
+const tilde = (s) => (HOME_DIR ? String(s ?? '').split(HOME_DIR + '/').join('~/').replace(new RegExp('(^|[\\s"\'(])' + HOME_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[\\s"\')])', 'g'), '$1~') : String(s ?? ''));
+const clean = (s) => tilde((s || '').replace(/\s+/g, ' ').trim());
+const cut = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
+const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n || 0));
+const ago = (ms) => (ms < 60e3 ? 'now' : ms < 3600e3 ? Math.round(ms / 60e3) + 'm' : (ms / 3600e3).toFixed(1) + 'h');
+const hhmm = (t) => new Date(t).toTimeString().slice(0, 8);
+const base = (p) => (p || '?').replace(/\/+$/, '').split('/').pop();
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const modelName = (m) => { const r = /claude-(\w+)-(\d+)-(\d+)/.exec(m || ''); return r ? r[1][0].toUpperCase() + r[1].slice(1) + ' ' + r[2] + '.' + r[3] : (m || ''); };
+const evText = (e) => e.ev === 'PreToolUse' ? e.tool + (e.target ? ' · ' + e.target : '')
+  : e.ev === 'PostToolUseFailure' ? 'failed: ' + e.tool + (e.err ? ' · ' + e.err : '')
+  : e.ev === 'UserPromptSubmit' ? 'you sent a message' + (e.chars ? ` (${e.chars} chars)` : '')
+  : e.ev === 'Stop' ? 'turn done' + (e.out ? ` · out ${kfmt(e.out)}` : '') + (e.ctx ? ` · ctx ${kfmt(e.ctx)}` : '')
+  : e.ev === 'SubagentStart' ? 'agent started: ' + (e.type || '')
+  : e.ev === 'SubagentStop' ? 'agent finished' + (e.out ? ` · out ${kfmt(e.out)}` : '')
+  : e.ev === 'SessionStart' ? 'session started' : e.ev === 'SessionEnd' ? 'session ended'
+  : e.ev === 'PreCompact' ? 'compacting context'
+  : e.ev === 'PeerMessage' ? (e.dir === 'in' ? '← from ' + peerName(e.sid) : '→ to ' + peerName(e.to)) + (e.target ? ': ' + e.target : '')
+  : e.ev;
+
+function newSession(e, t) {
+  return { kind: 'session', id: e.session, cwd: e.cwd || '', start: t, last: t, state: 'idle', since: t,
+           ctx: 0, out: 0, turns: 0, calls: 0, fails: 0, model: '', doing: '', failAt: 0,
+           tools: {}, events: [], agents: new Map(), ended: 0, x: 0, y: 0 };
+}
+
+function apply(line, live) {
+  const r = apply0(line, live);
+  if (live && r) emit('event', r);
+}
+function apply0(line, live) {
+  let e;
+  try { e = JSON.parse(line); } catch { return; }
+  const t = Date.parse(e.ts) || now();
+  if (!e.session || now() - t > DROP_SESSION_MS) return;
+  if (e.event === 'PeerMessage') return applyPeer(e, t, live);
+  let s = sessions.get(e.session);
+  if (!s) {
+    if (e.event === 'SessionEnd') return;
+    s = newSession(e, t);
+    sessions.set(e.session, s);
+    layoutDirty = true;
+  }
+  s.last = t;
+  const rec = { t, ev: e.event, tool: e.tool, target: clean(e.target), err: clean(e.error), out: e.out, ctx: e.ctx,
+                chars: e.chars, type: e.agent_type, sid: s.id, aid: e.agent_id };
+  timeline.push(rec);
+  rec.live = live;
+  if (timeline.length > MAX_TIMELINE) timeline.splice(0, timeline.length - MAX_TIMELINE);
+
+  if (e.agent_id) { applyAgent(s, e, t, live, rec); return rec; }
+  s.events.push(rec);
+  if (s.events.length > MAX_EVENTS) s.events.shift();
+  switch (e.event) {
+    case 'SessionStart': s.state = 'turn'; s.since = t; if (e.model) s.model = e.model; break;
+    case 'UserPromptSubmit': s.state = 'work'; s.since = t; s.doing = 'thinking'; s.turns++; break;
+    case 'PreToolUse':
+      if (s.state !== 'work') { s.state = 'work'; s.since = t; }
+      s.doing = rec.tool + (rec.target ? ' · ' + rec.target : '');
+      s.calls++; s.tools[e.tool] = (s.tools[e.tool] || 0) + 1;
+      if (live) pings.push({ node: s, born: now(), c: COL.work });
+      break;
+    case 'PostToolUseFailure':
+      s.fails++; if (live) { s.failAt = now(); pings.push({ node: s, born: now(), c: COL.fail }); }
+      break;
+    case 'Stop':
+      s.state = 'turn'; s.since = t; s.doing = '';
+      if (e.ctx) s.ctx = e.ctx; if (e.out) s.out += e.out; if (e.model) s.model = e.model;
+      break;
+    case 'PreCompact': s.doing = 'compacting context'; break;
+    case 'SessionEnd': if (live) s.ended = now(); else sessions.delete(s.id); layoutDirty = true; break;
+  }
+  return rec;
+}
+
+// A message from one session to another (any tool that appends to messages.jsonl).
+let peerLinks = [];                // {from, to, t, text}
+function applyPeer(e, t, live) {
+  const rec = { t, ev: 'PeerMessage', sid: e.session, to: e.to, via: e.via, target: clean(e.text), live };
+  timeline.push(rec);
+  if (timeline.length > MAX_TIMELINE) timeline.splice(0, timeline.length - MAX_TIMELINE);
+  peerLinks.push({ from: e.session, to: e.to, t, text: rec.target });
+  peerLinks = peerLinks.filter((p) => now() - p.t < PEER_MS);
+  for (const [id, dir] of [[e.session, 'out'], [e.to, 'in']]) {
+    const s = sessions.get(id);
+    if (s) { s.events.push({ ...rec, dir }); if (s.events.length > MAX_EVENTS) s.events.shift(); }
+  }
+  return rec;
+}
+
+function applyAgent(s, e, t, live, rec) {
+  let a = s.agents.get(e.agent_id);
+  if (!a) {
+    if (e.event === 'SubagentStop') return;
+    a = { kind: 'agent', id: e.agent_id, sid: s.id, type: e.agent_type || 'agent', start: t, last: t, done: 0,
+          doing: '', out: 0, calls: 0, fails: 0, failAt: 0, tools: {}, events: [], x: s.x, y: s.y + 60 };
+    s.agents.set(e.agent_id, a);
+    layoutDirty = true;
+  }
+  a.last = t;
+  if (e.agent_type) a.type = e.agent_type;
+  a.events.push(rec);
+  if (a.events.length > MAX_EVENTS) a.events.shift();
+  if (e.event === 'PreToolUse') {
+    if (e.tool === 'SubagentHandback') { a.done = live ? now() : t; return; }
+    a.doing = rec.tool + (rec.target ? ' · ' + rec.target : '');
+    a.calls++; a.tools[e.tool] = (a.tools[e.tool] || 0) + 1;
+    if (live) pings.push({ node: a, born: now(), c: COL.work });
+  } else if (e.event === 'PostToolUseFailure') {
+    a.fails++; if (live) { a.failAt = now(); pings.push({ node: a, born: now(), c: COL.fail }); }
+  } else if (e.event === 'SubagentStop') {
+    if (!a.done) a.done = live ? now() : t;
+    if (e.out) a.out = e.out;
+  }
+}
+
+// Live info from Claude Code's own session files (name, status, terminal).
+const TOKEN = document.querySelector('meta[name=swarm-token]')?.content || window.SWARM_KEY || '';
+const api = (path, o = {}) => fetch(path, { ...o, headers: { 'X-Swarm-Token': TOKEN, 'Content-Type': 'application/json', ...(o.headers || {}) } });
+let live = null;
+let config = {};                  // {endCommand}
+let endArm = null;                 // session id whose End button is waiting for the second click
+fetch('/config').then((r) => r.json()).then((j) => {
+  config = j;
+  const sel = document.getElementById('newModel');
+  sel.innerHTML = (j.models || []).map((m) => `<option value="${esc(m.id)}">${esc(m.label || m.id)}</option>`).join('');
+  sel.value = localStorage.getItem('swarmNewModel') || sel.options[0]?.value || '';
+  if (j.agentSprites) Object.assign(NPC_BY_TYPE, j.agentSprites);
+  const nav = document.getElementById('views'), app = document.getElementById('app');
+  for (const t of j.tabs || []) {
+    const b = document.createElement('button'); b.dataset.v = t.id; b.textContent = t.label; nav.appendChild(b);
+    const d = document.createElement('div'); d.id = t.id; d.className = 'xtab'; d.style.display = 'none'; app.appendChild(d);
+    b.onclick = () => showView(t.id);
+  }
+  if ((j.tabs || []).length) nav.style.display = 'flex';
+  const h = location.hash.slice(1); if ((j.tabs || []).some((t) => t.id === h)) showView(h);
+}).catch(() => {});
+let recs = [];                     // side-panel cards from add-ons (GET /cards): {title, tag, since, detail}
+async function pollLive() {
+  const before = JSON.stringify(recs);
+  try { const r = await fetch('/cards'); recs = r.ok ? await r.json() : []; } catch { recs = []; }
+  if (JSON.stringify(recs) !== before) renderSide();
+  try {
+    live = await (await fetch('/sessions')).json();
+    // A running session nobody is attached to (`claude --bg`, window closed) has no window: off the map.
+    for (const [id, L] of Object.entries(live)) if (L.detached) delete live[id];
+    // Claude Code's session files are the source of truth for what is running. A live session missing
+    // from the map (quiet for longer than the backfill, or its old window's SessionEnd came after a
+    // /resume elsewhere) gets its character back.
+    for (const [id, L] of Object.entries(live)) {
+      if (sessions.has(id) || L.kind === 'bg' && !L.name) continue;
+      const t = L.startedAt || now();
+      sessions.set(id, newSession({ session: id, cwd: L.cwd }, t));
+      sessions.get(id).last = now();
+      layoutDirty = true;
+    }
+    for (const [id, s] of sessions) {
+      const L = live[id];
+      if (!L) { if (!s.ended) { sessions.delete(id); layoutDirty = true; } continue; }  // terminal closed
+      if (s.ended) s.ended = 0;  // that SessionEnd was another window of the same chat (/resume)
+      s.last = Math.max(s.last, now() - DROP_SESSION_MS / 2);  // never ages out while it runs
+      s.live = L;
+      if (L.status === 'waiting' || L.status === 'idle') { if (s.state === 'work') { s.state = 'turn'; s.since = now(); } }
+      else if (L.status === 'busy' && s.state !== 'work') { s.state = 'work'; s.since = now(); }
+    }
+  } catch { /* server restarting */ }
+}
+const peerName = (id) => { const s = sessions.get(id); return s ? cut(title(s), 40) : (live?.[id]?.name ? clean(live[id].name) : id); };
+const needsYou = (s) => s.kind === 'session' && s.live?.status === 'waiting';
+
+// Names given from this page. Kept while the terminal's own name is still the one it had then
+// (so a /rename typed in the terminal later wins).
+const localNames = JSON.parse(localStorage.getItem('swarmNames') || '{}');
+function title(s) {
+  const ln = localNames[s.id];
+  if (ln && (s.live?.name || '') === ln.was) return ln.name;
+  if (s.live?.name) return clean(s.live.name);
+  if (titles.get(s.id)) return titles.get(s.id);
+  if (now() - (titleTry.get(s.id) || 0) > 30e3) {
+    titleTry.set(s.id, now());
+    fetch('/title/' + s.id).then((r) => r.json()).then((j) => { if (j.title) { titles.set(s.id, clean(j.title)); renderSide(); } }).catch(() => {});
+  }
+  return base(s.cwd) + ' · ' + s.id;
+}
+function loadDefs(cwd) {
+  if (defTry.has(cwd)) return;
+  defTry.add(cwd);
+  fetch('/agents?cwd=' + encodeURIComponent(cwd)).then((r) => r.json()).then((j) => { defs.set(cwd, j); layoutDirty = true; renderSide(); }).catch(() => {});
+}
+function availableAgents() {
+  const out = new Map();
+  for (const s of sessions.values()) for (const d of defs.get(s.cwd) || []) if (!out.has(d.name)) out.set(d.name, d);
+  return [...out.values()];
+}
+
+const stateOf = (o) => {
+  if (o.kind === 'agent') return o.failAt && now() - o.failAt < FAIL_MS ? 'fail' : o.done ? 'idle' : 'work';
+  if (o.failAt && now() - o.failAt < FAIL_MS) return 'fail';
+  if (needsYou(o)) return 'turn';
+  return o.state;
+};
+const statusText = (o) => {
+  const st = stateOf(o);
+  if (o.kind === 'agent') return o.done ? 'Done' : st === 'fail' ? 'Tool failed' : 'Running';
+  if (needsYou(o)) return 'Needs you';
+  return { work: 'Working', turn: 'Your turn', idle: 'Idle', fail: 'Tool failed' }[st];
+};
+const colourOf = (o) => COL[stateOf(o)] || COL.idle;
+
+function prune() {
+  const t = now();
+  for (const [id, s] of sessions) {
+    if ((s.ended && t - s.ended > ENDED_MS && !live?.[id]) || t - s.last > DROP_SESSION_MS) { sessions.delete(id); layoutDirty = true; continue; }
+    if (s.state === 'turn' && t - s.since > TURN_MS && !needsYou(s)) s.state = 'idle';
+    if (s.state === 'work' && t - s.last > STUCK_MS) { s.state = 'idle'; s.since = s.last; }
+    for (const [aid, a] of s.agents)
+      if ((a.done && t - a.done > DONE_AGENT_MS) || t - a.last > DROP_AGENT_MS) { s.agents.delete(aid); layoutDirty = true; }
+    loadDefs(s.cwd);
+  }
+  pings = pings.filter((p) => t - p.born < PING_MS);
+  if (selected && !findSelected()) selected = null;
+}
+
+// ------------------------------- map bridge -------------------------------
+// The map itself is map.js (kineviz.gl). It reads state through window.swarm
+// and hears every live event, so it can fly a message or a tool call.
+const mapListeners = new Set();
+function emit(kind, payload) { for (const f of mapListeners) try { f(kind, payload); } catch (e) { console.error(e); } }
+function selectNode(n) {
+  if (!n || n.kind === 'you') selected = null;
+  else if (n.kind === 'session') selected = { kind: 'session', sid: n.id };
+  else if (n.kind === 'agent') selected = { kind: 'agent', sid: n.sid, aid: n.id };
+  else selected = { kind: 'avail', name: n.name };
+  sideTab = selected?.kind === 'avail' ? 'definition' : 'activity';
+  if (selected?.kind === 'session') bottomTab = 'chat';
+  renderSide(true); renderBottom(); emit('select', selected);
+}
+function findSelected() {
+  if (!selected) return null;
+  if (selected.kind === 'avail') return availableAgents().find((d) => d.name === selected.name) || null;
+  const s = sessions.get(selected.sid);
+  if (!s) return null;
+  return selected.kind === 'agent' ? s.agents.get(selected.aid) || null : s;
+}
+function visibleSessions() {
+  return [...sessions.values()]
+    .filter((s) => opts.idle || s.state !== 'idle' || (selected && selected.sid === s.id))
+    .sort((a, b) => a.start - b.start);
+}
+window.swarm = {
+  get sessions() { return sessions; }, get opts() { return opts; }, get selected() { return selected; },
+  visibleSessions, availableAgents, stateOf, spriteFor, get sprites() { return SPR; }, statusText, title, findSelected, selectNode, renameAt, openChat, armEnd, get endCommand() { return config.endCommand; },
+  get peerLinks() { return peerLinks.filter((p) => now() - p.t < PEER_MS); },
+  on(f) { mapListeners.add(f); return () => mapListeners.delete(f); },
+};
+// Views: Agents (always) plus any extra tab an add-on provides (config "extras_dir").
+const loadedViews = new Set();
+function showView(v) {
+  const other = v !== 'agents';
+  document.querySelectorAll('#views button').forEach((x) => x.classList.toggle('on', x.dataset.v === v));
+  for (const id of ['mapcard', 'side', 'bottom']) document.getElementById(id).style.display = other ? 'none' : '';
+  document.querySelectorAll('.xtab').forEach((d) => { d.style.display = d.id === v ? 'block' : 'none'; });
+  if (other && !loadedViews.has(v)) {
+    loadedViews.add(v);
+    const sc = document.createElement('script'); sc.type = 'module'; sc.src = `/extras/${encodeURIComponent(v)}.js`; document.body.appendChild(sc);
+  }
+  if (!other) setTimeout(autoFit, 200);
+}
+document.querySelector('#views [data-v="agents"]').onclick = () => showView('agents');
+
+// The camera stays where you left it. Once you pan, zoom or click the map, only
+// Fit / F re-frames it; layout changes (chat open, toggles, reconnect) do not.
+let userCam = false;
+const appEl = document.getElementById('app');
+const autoFit = () => { if (!userCam) window.swarmMap?.fit(); };
+const fitNow = () => { userCam = false; window.swarmMap?.fit(); };
+for (const ev of ['pointerdown', 'wheel']) document.getElementById('mapwrap').addEventListener(ev, () => { userCam = true; }, { passive: true });
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') selectNode(null);
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'f' || e.key === 'F') fitNow();
+  if (e.key === 'p' || e.key === 'P') setSide(appEl.classList.contains('noside'));
+  if (e.key === 'l' || e.key === 'L') { const o = [...layoutSel.options].map((x) => x.value); pickLayout(o[(o.indexOf(layoutSel.value) + 1) % o.length]); }
+});
+
+// Layout menu. Auto follows the suggestion (★); a switch re-frames the map once.
+const layoutSel = document.getElementById('layoutSel');
+let layoutSig = '';
+function renderLayoutSel() {
+  const L = window.swarmMap?.layout?.();
+  if (!L) return;
+  const sig = L.pick + L.suggested;
+  if (sig === layoutSig) return;
+  layoutSig = sig;
+  layoutSel.innerHTML = `<option value="auto">Layout: Auto (${L.all[L.suggested]})</option>` +
+    Object.entries(L.all).map(([k, v]) => `<option value="${k}">Layout: ${v}${k === L.suggested ? ' ★' : ''}</option>`).join('');
+  layoutSel.value = L.pick;
+}
+function pickLayout(v) {
+  window.swarmMap?.setLayout(v); layoutSig = ''; renderLayoutSel(); renderSide(true);
+  setTimeout(fitNow, 900);
+}
+layoutSel.onchange = () => { pickLayout(layoutSel.value); layoutSel.blur(); };
+setInterval(renderLayoutSel, 1000);
+
+// Right panel toggle (remembered).
+function setSide(on) {
+  appEl.classList.toggle('noside', !on);
+  document.getElementById('bSide').classList.toggle('on', on);
+  localStorage.setItem('swarmSide', on ? '1' : '0');
+}
+document.getElementById('bSide').onclick = () => setSide(appEl.classList.contains('noside'));
+if (localStorage.getItem('swarmSide') === '0') setSide(false);
+
+// Bottom panel height: drag the strip on its top edge. Same height in every mode (map and chat), so
+// clicking a node never resizes the page. Double-click goes back to the default.
+(() => {
+  const grip = document.getElementById('bgrip'), bottom = document.getElementById('bottom');
+  const key = () => 'bh';
+  const apply = (k, px) => px ? appEl.style.setProperty('--' + k, px + 'px') : appEl.style.removeProperty('--' + k);
+  for (const k of ['bh']) { const v = +localStorage.getItem('swarm_' + k); if (v) apply(k, v); }
+  grip.addEventListener('pointerdown', (d) => {
+    d.preventDefault(); grip.setPointerCapture(d.pointerId);
+    const k = key(), y0 = d.clientY, h0 = bottom.getBoundingClientRect().height;
+    let h = h0;
+    grip.classList.add('drag'); document.body.classList.add('rsz');
+    grip.onpointermove = (m) => {
+      h = Math.round(Math.max(90, Math.min(innerHeight - 220, h0 + y0 - m.clientY)));
+      apply(k, h);
+    };
+    grip.onpointerup = grip.onpointercancel = () => {
+      grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
+      grip.classList.remove('drag'); document.body.classList.remove('rsz');
+      localStorage.setItem('swarm_' + k, h);
+    };
+  });
+  grip.addEventListener('dblclick', () => { const k = key(); apply(k, 0); localStorage.removeItem('swarm_' + k); });
+})();
+const toggle = (id, key) => document.getElementById(id).addEventListener('click', (ev) => {
+  opts[key] = !opts[key]; ev.currentTarget.classList.toggle('on', opts[key]); emit('change');
+  setTimeout(autoFit, 400);
+});
+document.getElementById('bFit').onclick = fitNow;
+toggle('bAvail', 'avail'); toggle('bIdle', 'idle');
+
+// ------------------------------- panels -----------------------------------
+function renderHeader() {
+  const list = [...sessions.values()];
+  const working = list.filter((s) => stateOf(s) === 'work').length, turn = list.filter((s) => s.state === 'turn').length;
+  const agents = list.reduce((a, s) => a + [...s.agents.values()].filter((x) => !x.done).length, 0);
+  const out = list.reduce((a, s) => a + s.out + [...s.agents.values()].reduce((b, x) => b + x.out, 0), 0);
+  const calls = list.reduce((a, s) => a + s.calls, 0);
+  document.getElementById('hstats').innerHTML =
+    `<span><b>${list.length}</b> sessions</span><span class="w"><b class="w">${working}</b> working</span>` +
+    `<span class="y"><b class="y">${turn}</b> your turn</span><span><b>${agents}</b> agents running</span>` +
+    `<span>out <b>${kfmt(out)}</b> · <b>${calls}</b> tool calls (6h)</span>`;
+  document.getElementById('mapsum').textContent =
+    `${list.length} sessions · ${working} running · ${turn} waiting on you` + (opts.avail ? ` · ${availableAgents().length} agents available` : '');
+  document.title = turn ? `(${turn}) Agent Swarm` : 'Agent Swarm';
+}
+
+const side = document.getElementById('side');
+let sideBusy = false;               // renaming or moving: the 1 s refresh would destroy the input / handle
+function renderSide(force) {
+  if (!force && side.matches(':hover') && !selected) return;  // don't jump under the mouse
+  if (!force && sideBusy) return;
+  const n = findSelected();
+  if (n) return renderDetail(n);
+  const list = [...sessions.values()].sort((a, b) => b.last - a.last);
+  let h = '';
+  for (const r of recs) {
+    h += `<div class="rec"><div><i></i><span class="n">${esc(r.title || '')}</span> <span class="m">${esc(r.tag || '')}</span></div>` +
+      `<div class="r">${r.since ? esc(ago(now() - r.since * 1000)) : ''}</div>` +
+      `<div class="d">${esc(r.detail || '')}</div></div>`;
+  }
+  for (const s of list) {
+    h += roleCard(s, false);
+    for (const a of [...s.agents.values()].sort((x, y) => x.start - y.start)) h += roleCard(a, true);
+  }
+  if (!list.length) h += '<div class="empty">No sessions in the last 6 hours.</div>';
+  const av = availableAgents();
+  if (av.length) {
+    h += `<div class="grp">Available agents (${av.length}) · click for details</div>`;
+    for (const d of av) h += `<div class="role avail" data-avail="${esc(d.name)}"><div class="n">${esc(d.name)}</div>` +
+      `<div class="r">${esc(modelName(d.model) || d.model || '')}</div><div class="d">${esc(d.description)}</div></div>`;
+  }
+  side.innerHTML = h;
+  side.querySelectorAll('[data-open]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); openChat(b.dataset.open); });
+  side.querySelectorAll('.role').forEach((el) => el.onclick = () => {
+    if (el.dataset.avail) selected = { kind: 'avail', name: el.dataset.avail }, sideTab = 'definition';
+    else if (el.dataset.aid) selected = { kind: 'agent', sid: el.dataset.sid, aid: el.dataset.aid }, sideTab = 'activity';
+    else selected = { kind: 'session', sid: el.dataset.sid }, sideTab = 'activity', bottomTab = 'chat';
+    renderSide(true); renderBottom();
+  });
+}
+// ------------------------------- sprites ----------------------------------
+// Optional characters: your own sprite strips in the sprites folder (config "sprites_dir",
+// served at /sprites; README "Characters"). No folder = plain nodes. manifest.json maps a name
+// to {w, h, f, role: "party"|"npc", battle: [frames], walk: [frames]}.
+// Sessions get a "party" character, kept per session id, no two live sessions alike.
+// Subagents get an "npc" by agent type (config "agent_sprites": {type: name}), else one by hash.
+let SPR = {};
+fetch('/sprites/manifest.json').then((r) => (r.ok ? r.json() : {})).then((j) => { SPR = j; renderSide(true); }).catch(() => {});
+const NPC_BY_TYPE = {};
+const npcNames = () => Object.keys(SPR).filter((n) => SPR[n].role === 'npc');
+const sprSeat = JSON.parse(localStorage.getItem('swarmSeats') || localStorage.getItem('ctSeats') || '{}');
+const hashStr = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+function spriteFor(o, isAgent) {
+  const names = Object.keys(SPR); if (!names.length) return null;
+  if (isAgent) { const spare = npcNames(); return (SPR[NPC_BY_TYPE[o.type]] && NPC_BY_TYPE[o.type]) || (spare.length ? spare[hashStr(o.type || '') % spare.length] : null); }
+  if (sprSeat[o.id] && SPR[sprSeat[o.id]]) return sprSeat[o.id];
+  const party = names.filter((n) => SPR[n].role === 'party'); if (!party.length) return null;
+  const taken = new Set([...sessions.keys()].filter((id) => id !== o.id).map((id) => sprSeat[id]));
+  let k = hashStr(o.id) % party.length;
+  for (let i = 0; i < party.length && taken.has(party[k]); i++) k = (k + 1) % party.length;
+  sprSeat[o.id] = party[k];
+  const keep = Object.fromEntries(Object.entries(sprSeat).slice(-60)); localStorage.setItem('swarmSeats', JSON.stringify(keep));
+  return party[k];
+}
+function spriteHtml(o, isAgent, st) {
+  const n = spriteFor(o, isAgent), e = n && SPR[n]; if (!e) return '';
+  const walk = st === 'work', nb = e.battle.length;
+  const delay = walk ? ` animation-delay:-${Date.now() % (nb * 170)}ms;` : '';
+  return `<div class="spr${walk ? ' walk' : ''}" title="${esc(n)}" style="--w:${e.w};--h:${e.h};--f:${e.f};--s:${e.battle[0]};--n:${nb};` +
+    `background-image:url(/sprites/${encodeURIComponent(n)}.png);${delay}"></div>`;
+}
+function roleCard(o, isAgent) {
+  const st = stateOf(o), c = colourOf(o);
+  const name = isAgent ? o.type : title(o);
+  const sub = isAgent ? 'subagent' : modelName(o.model) || base(o.cwd);
+  const doing = st === 'work' ? o.doing : isAgent ? (o.done ? 'finished' : '') : st === 'turn' ? 'waiting for you' : 'idle ' + ago(now() - o.since);
+  const spr = spriteHtml(o, isAgent, st);
+  return `<div class="role${isAgent ? ' agent' : ''}${spr ? ' has-spr' : ''}" style="border-left-color:${c}" data-sid="${esc(o.sid || o.id)}"${isAgent ? ` data-aid="${esc(o.id)}"` : ''}>` + spr +
+    `<div><span class="n">${esc(cut(name, 30))}</span> <span class="m">${esc(sub)}</span>${!isAgent && o.live?.canSend ? ' <span class="reply" title="You can reply from here (Chat tab)">↩ reply</span>' : !isAgent && o.live?.terminal === 'ssh' ? ' <span class="reply" style="opacity:.6;text-decoration:line-through" title="Runs over SSH without tmux: reply in that terminal">ssh</span>' : ''}</div>` +
+    `<div class="r">out ${kfmt(o.out)}</div>` +
+    `<div class="st" style="color:${c}">${statusText(o)}</div><div class="r">${o.calls} calls${o.fails ? ` · <span class="o">${o.fails}✕</span>` : ''}</div>` +
+    `<div class="d">${esc(doing || '')}</div>` +
+    (!isAgent && st === 'turn' && o.live?.terminal === 'kitty' ? `<button class="open" data-open="${esc(o.id)}">Open chat ↗</button>` : '') + `</div>`;
+}
+// ------------------------------- markdown ---------------------------------
+// Small, safe renderer for chat messages: everything is escaped first, then a
+// fixed set of markdown forms becomes HTML (headings, bold, italic, code,
+// fenced code, lists, pipe tables, quotes, http links). No raw HTML passes.
+function mdInline(t) {
+  return t
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,:;!?]|$)/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function md(src) {
+  const lines = esc(src).split('\n'), out = [];
+  let i = 0;
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => mdInline(c.trim()));
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out.push(`<pre>${buf.join('\n')}</pre>`); continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const head = cells(l); i += 2; const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+      out.push(`<table><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`);
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.*)$/.exec(l);
+    if (h) { out.push(`<div class="h">${mdInline(h[2])}</div>`); i++; continue; }
+    if (/^\s*([-*•]|\d+[.)])\s+/.test(l)) {
+      const ordered = /^\s*\d/.test(l), items = [];
+      while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) items.push(mdInline(lines[i++].replace(/^\s*([-*•]|\d+[.)])\s+/, '')));
+      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${x}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+      continue;
+    }
+    if (/^&gt;\s?/.test(l)) {
+      const buf = [];
+      while (i < lines.length && /^&gt;\s?/.test(lines[i])) buf.push(mdInline(lines[i++].replace(/^&gt;\s?/, '')));
+      out.push(`<blockquote>${buf.join('<br>')}</blockquote>`); continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && !/^\s*(```|#{1,4}\s|[-*•]\s|\d+[.)]\s|\|)/.test(lines[i]) && !/^&gt;/.test(lines[i])) buf.push(mdInline(lines[i++]));
+    if (buf.length) out.push(`<p>${buf.join('<br>')}</p>`); else out.push(`<p>${mdInline(lines[i++])}</p>`);
+  }
+  return out.join('');
+}
+
+// ------------------------------- chat ------------------------------------
+const chats = new Map(), chatAt = new Map(), drafts = new Map();
+let chatStick = true, chatNote = '';
+function loadChat(sid, force) {
+  if (!force && now() - (chatAt.get(sid) || 0) < 2500) return;
+  chatAt.set(sid, now());
+  // Only a real chat goes in the cache. An error (403 after a key change, 401 on the phone) used to be
+  // stored as the chat, renderChat then threw every tick and froze the chip, the Chat tab and the map.
+  api('/chat/' + sid).then(async (r) => {
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && Array.isArray(j.items)) { chats.set(sid, j); if (chatNote.startsWith('Can')) chatNote = ''; }
+    else chatNote = r.status === 401 || r.status === 403 ? 'Can’t read this chat: the page key is out of date. Reload the page.' : 'Can’t read this chat (' + r.status + ').';
+  }).catch(() => {});
+}
+// The pane is built once in the markup; each tick only patches what changed,
+// so the log never jumps while you read and the textarea keeps focus.
+const app = document.getElementById('app'), chatpane = document.getElementById('chatpane');
+const chatlog = document.getElementById('chatlog'), chatnew = document.getElementById('chatnew');
+const replyBox = document.getElementById('reply'), bSend = document.getElementById('bSend');
+let chatSid = null, chatSig = '', chatPend = '', chatMode = false;
+const atBottom = () => chatlog.scrollTop + chatlog.clientHeight >= chatlog.scrollHeight - 24;
+chatlog.addEventListener('scroll', () => { chatStick = atBottom(); if (chatStick) chatnew.classList.remove('on'); }, { passive: true });
+chatnew.onclick = () => { chatlog.scrollTop = chatlog.scrollHeight; };
+replyBox.oninput = () => { if (chatSid) drafts.set(chatSid, replyBox.value); };
+replyBox.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } };
+bSend.onclick = () => sendReply();
+const bStop = document.getElementById('bStop');
+bStop.onclick = async () => {
+  const sid = chatSid; if (!sid) return;
+  try { const r = await api('/stop/' + sid, { method: 'POST' }); chatNote = r.ok ? 'Stopped. Type what to do instead.' : ((await r.json()).error || 'Failed.'); }
+  catch { chatNote = 'Server not reachable.'; }
+  renderChat(); replyBox.focus();
+};
+// Right-click > End session: open its panel with End session already armed (one click confirms).
+function armEnd(sid) {
+  const s = sessions.get(sid); if (!s) return;
+  selectNode(s); endArm = sid;
+  setTimeout(() => { if (endArm === sid) { endArm = null; renderSide(true); } }, 8000);
+  renderSide(true);
+}
+
+// Files: drop or paste into the chat. A file dragged from this PC's file
+// manager keeps its own path; anything else (screenshots, phone files) is
+// uploaded and the saved path goes into the reply.
+function insertText(t) {
+  if (/\s/.test(t)) t = `"${t}"`;
+  const a = replyBox.selectionStart ?? replyBox.value.length, b = replyBox.selectionEnd ?? a, v = replyBox.value;
+  const pre = a && !/\s$/.test(v.slice(0, a)) ? ' ' : '', post = ' ';
+  replyBox.value = v.slice(0, a) + pre + t + post + v.slice(b);
+  const c = a + pre.length + t.length + post.length; replyBox.setSelectionRange(c, c);
+  if (chatSid) drafts.set(chatSid, replyBox.value);
+  replyBox.focus();
+}
+async function uploadFiles(files) {
+  let ok = 0;
+  for (const f of files) {
+    chatNote = `Uploading ${f.name || 'image'}…`; renderChat();
+    try {
+      const name = f.name && f.name !== 'image.png' ? f.name : `pasted-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+      const r = await api('/upload/' + (chatSid || '-'), { method: 'POST', body: f,
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(name) } });
+      const j = await r.json();
+      if (r.ok) { insertText(j.path); ok++; } else chatNote = j.error || 'Upload failed.';
+    } catch { chatNote = 'Server not reachable.'; }
+  }
+  if (ok) chatNote = ok === 1 ? 'File attached as a path.' : `${ok} files attached as paths.`;
+  renderChat(); setTimeout(() => { chatNote = ''; }, 6000);
+}
+const isRemote = !!document.querySelector('meta[name=swarm-remote]');
+chatpane.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); chatpane.classList.add('drop'); } });
+chatpane.addEventListener('dragleave', (e) => { if (!chatpane.contains(e.relatedTarget)) chatpane.classList.remove('drop'); });
+chatpane.addEventListener('drop', (e) => {
+  chatpane.classList.remove('drop');
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  e.preventDefault();
+  const uris = (e.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).filter((u) => u.startsWith('file://'));
+  if (!isRemote && uris.length === files.length) {
+    for (const u of uris) { const p = decodeURIComponent(new URL(u).pathname); insertText(p); }
+    chatNote = 'Path inserted.'; renderChat(); setTimeout(() => { chatNote = ''; }, 4000);
+  } else uploadFiles(files);
+});
+replyBox.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault(); uploadFiles(files);
+});
+document.getElementById('bAttach').onclick = () => document.getElementById('fileIn').click();
+document.getElementById('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadFiles(f); };
+document.getElementById('chatpending').addEventListener('click', (e) => {
+  if (e.target.closest('.open-term') && chatSid) openChat(chatSid);
+});
+
+function renderChat() {
+  const sel = findSelected(), ok = !!sel && sel.kind === 'session';
+  document.getElementById('bChat').style.display = ok ? '' : 'none';
+  if (!ok && bottomTab === 'chat') bottomTab = 'timeline';
+  document.querySelectorAll('#btabs button').forEach((x) => x.classList.toggle('on', x.dataset.t === bottomTab));
+  const show = ok && bottomTab === 'chat';
+  chatpane.hidden = !show; list.hidden = show;
+  if (show !== chatMode) {
+    chatMode = show; app.classList.toggle('chatmode', show);
+    if (show && matchMedia('(max-width: 760px)').matches) window.scrollTo({ top: 0 });
+  }
+  if (!show) return;
+  const n = sel, L = n.live || {};
+  loadChat(n.id);
+  if (chatSid !== n.id) {
+    chatSid = n.id; chatSig = ''; chatPend = ''; chatStick = true;
+    replyBox.value = drafts.get(n.id) || ''; chatnew.classList.remove('on');
+  }
+  const c0 = chats.get(n.id), c = Array.isArray(c0?.items) ? c0 : null, last = c?.items[c.items.length - 1];
+  const sig = c ? `${c.items.length}:${last ? last.who + last.text.length : ''}` : 'loading';
+  if (sig !== chatSig) {
+    const grew = chatSig && chatSig !== 'loading', keep = chatlog.scrollTop, stick = chatStick;
+    chatSig = sig;
+    chatlog.innerHTML = !c ? '<div class="empty">Loading…</div>'
+      : c.items.map((m) => `<div class="msg ${m.who}"><div class="who">${m.who === 'you' ? 'You' : 'Claude'}</div>${md(tilde(m.text))}</div>`).join('') ||
+        '<div class="empty">No messages yet.</div>';
+    if (stick) chatlog.scrollTop = chatlog.scrollHeight;
+    else { chatlog.scrollTop = keep; if (grew) chatnew.classList.add('on'); }
+  }
+  const pend = c && c.pending && L.status === 'waiting'
+    ? `<div class="pending"><b>Waiting on you:</b> ${esc(c.pending.name)}<div class="g">${esc(cut(c.pending.input, 400))}</div>` +
+      `<div style="margin-top:6px;display:flex;gap:8px;align-items:center">` +
+      (L.terminal === 'kitty' ? `<button class="open-term" style="border-color:var(--turn)">Open terminal ↗</button>` : '') +
+      `<span class="g">Menus and permission prompts are answered in the terminal.</span></div></div>` : '';
+  if (pend !== chatPend) { chatPend = pend; document.getElementById('chatpending').innerHTML = pend; }
+  const why = L.terminal === 'ssh' ? 'Runs over SSH without tmux: reply there. Start it with `tmux new -A -s claude` next time.'
+    : L.terminal !== 'kitty' && !L.canSend ? `Runs in ${L.terminal || 'an unknown terminal'}: reply there.`
+    : !L.canSend ? 'This terminal was opened before remote control was enabled. Use Open chat, or open new sessions in a new kitty window.'
+    : L.status === 'busy' ? 'Working: Send queues your message (it reads it as soon as it can). Stop interrupts it.' : '';
+  bSend.disabled = !L.canSend;
+  bSend.textContent = L.status === 'busy' ? 'Queue' : 'Send';
+  bStop.style.display = L.canSend && L.status === 'busy' ? '' : 'none';
+  const note = chatNote || why, ne = document.getElementById('chatnote');
+  if (ne.textContent !== note) ne.textContent = note;
+}
+async function sendReply() {
+  const sid = chatSid, text = replyBox.value.trim();
+  if (!sid || !text || bSend.disabled) return;
+  chatNote = 'Sending…'; renderChat();
+  try {
+    const r = await api('/send/' + sid, { method: 'POST', body: JSON.stringify({ text }) });
+    const j = await r.json();
+    if (r.ok) {
+      drafts.delete(sid); if (chatSid === sid) replyBox.value = '';
+      chatNote = 'Sent.'; chatStick = true; chatlog.scrollTop = chatlog.scrollHeight;
+      setTimeout(() => loadChat(sid, true), 1500);
+    } else chatNote = j.error || 'Failed.';
+  } catch { chatNote = 'Server not reachable.'; }
+  renderChat();
+  setTimeout(() => { chatNote = ''; }, 6000);
+}
+async function openChat(sid) {
+  try {
+    const r = await api('/focus/' + sid, { method: 'POST' });
+    if (!r.ok) chatNote = (await r.json()).error || 'Could not open it.';
+  } catch { chatNote = 'Server not reachable.'; }
+}
+
+function renderDetail(n) {
+  let h = '<div id="detail"><div class="top">';
+  if (n.kind === 'avail' || !n.kind || n.description !== undefined && !n.events) {
+    h += `<div><h2>${esc(n.name)}</h2><div class="meta">Available agent · ${esc(n.scope || '')} · ${esc(modelName(n.model) || n.model || 'inherits model')}</div></div>` +
+      `<button class="close">Close</button></div>` +
+      `<div class="tabs"><button class="on">Definition</button></div>` +
+      `<div class="kv"><div>Description</div><div>${esc(n.description || '—')}</div>` +
+      `<div>Used (6h)</div><div>${countUses(n.name)}×</div></div>` +
+      `<div class="g" style="font-size:12px">Not running. It starts when a session calls it.</div></div>`;
+    side.innerHTML = h;
+    side.querySelector('.close').onclick = () => selectNode(null);
+    return;
+  }
+  const st = stateOf(n), c = colourOf(n);
+  const name = n.kind === 'session' ? title(n) : n.type;
+  const meta = n.kind === 'session'
+    ? `${esc(modelName(n.model))} · ${esc(tilde(n.cwd))} · session ${esc(n.id)}`
+    : `Subagent of ${esc(cut(title(sessions.get(n.sid) || {}), 40))}`;
+  const nameHtml = n.kind === 'session' ? `<span class="ren" title="Click to rename">${esc(name)}</span>` : esc(name);
+  h += `<div style="flex:1;min-width:0"><h2>${nameHtml} <span style="color:${c};font-size:13px;font-weight:600">${statusText(n)}</span></h2>` +
+    `<div class="meta">${meta}</div></div><button class="close">Close</button></div>`;
+  if (n.kind === 'session') {
+    const L = n.live || {};
+    const where = L.terminal === 'kitty' ? '' : L.terminal ? ` <span class="g">(runs in ${esc(L.terminal)}, no window here)</span>` : '';
+    const endOk = config.endCommand && L.canSend && L.status !== 'busy';
+    const endLabel = endArm === n.id ? `Confirm: ${esc(config.endCommand)}, then close` : 'End session';
+    h += `<div style="margin:-4px 0 10px;display:flex;gap:8px;align-items:center"><button id="bOpen"${L.terminal === 'kitty' ? '' : ' disabled'}>Open chat ↗</button>` +
+      (config.endCommand ? `<button id="bEnd" class="${endArm === n.id ? 'arm' : ''}"${endOk ? '' : ' disabled'} title="${L.status === 'busy' ? 'Working: wait for its turn' : 'Types ' + esc(config.endCommand) + ' into the session, then closes its window once it is done (not if it asks you something)'}">${endLabel}</button>` : '') +
+      `${where}</div>`;
+    const pinned = window.swarmMap?.pinned(n.id);
+    const tree = (window.swarmMap?.layout?.().now || 'tree') === 'tree';
+    h += `<div id="grpbar"><button id="bRename" title="Rename this chat (types /rename into it)">✎ Rename</button>` +
+      `<button id="bPin" class="${pinned ? 'on' : ''}" title="${pinned ? 'Pinned: stays where it is. Click to return it to the automatic row' : 'Keep this chat and its tools and agents where they are now'}">📌 ${pinned ? 'Pinned' : 'Pin'}</button>` +
+      `<button id="bMove" title="Drag this button to move the chat with all its tools and agents">✥ Drag to move</button></div>`;
+    if (!tree) h = h.replace(/<button id="bPin"[\s\S]*?Drag to move<\/button>/, '<span class="g" style="font-size:12px">Pin and move work in the Tree layout</span>');
+  }
+  h += `<div class="kv"><div>Now</div><div>${esc(st === 'work' ? n.doing : statusText(n))}</div></div>`;
+  const tabs = ['activity', 'stats'];
+  if (!tabs.includes(sideTab)) sideTab = tabs[0];
+  h += `<div class="tabs">${tabs.map((t) => `<button data-t="${t}" class="${sideTab === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`;
+  if (sideTab === 'activity') {
+    const evs = n.events.slice(-120).reverse();
+    h += evs.map((e) => `<div class="ev"><span class="tm">${hhmm(e.t)}</span><span class="x${e.ev === 'PostToolUseFailure' ? ' o' : ''}">${esc(cut(evText(e), 220))}</span></div>`).join('') ||
+      '<div class="empty">Nothing yet.</div>';
+  } else {
+    h += '<div class="kv">' +
+      `<div>Started</div><div>${hhmm(n.start)} (${ago(now() - n.start)} ago)</div>` +
+      `<div>Last event</div><div>${hhmm(n.last)}</div>` +
+      (n.kind === 'session' ? `<div>Turns</div><div>${n.turns}</div><div>Context now</div><div>${n.ctx ? kfmt(n.ctx) + ' tokens' : '—'}</div>` : '') +
+      `<div>Output</div><div>${kfmt(n.out)} tokens</div><div>Tool calls</div><div>${n.calls}</div>` +
+      `<div>Failures</div><div class="${n.fails ? 'o' : ''}">${n.fails}</div></div>`;
+    const tools = Object.entries(n.tools).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const max = tools.length ? tools[0][1] : 1;
+    h += '<div class="grp">Tools used</div>' + tools.map(([k, v]) =>
+      `<div class="bar"><span>${esc(cut(k.replace(/^mcp__/, ''), 22))}</span><span style="width:${Math.max(4, (v / max) * 100)}%"></span><span>${v}</span></div>`).join('');
+  }
+  h += '</div>';
+  const scroll = side.scrollTop;
+  side.innerHTML = h;
+  side.scrollTop = scroll;
+  const bo = side.querySelector('#bOpen'); if (bo) bo.onclick = () => openChat(n.id);
+  if (n.kind === 'session') wireGroupBar(n);
+  const be = side.querySelector('#bEnd');
+  if (be) be.onclick = async () => {
+    if (endArm !== n.id) { endArm = n.id; setTimeout(() => { if (endArm === n.id) { endArm = null; renderSide(true); } }, 5000); return renderSide(true); }
+    endArm = null;
+    try {
+      const r = await api('/end/' + n.id, { method: 'POST' });
+      chatNote = r.ok ? `Sent ${config.endCommand}.` : ((await r.json()).error || 'Failed.');
+    } catch { chatNote = 'Server not reachable.'; }
+    bottomTab = 'chat'; renderSide(true); renderBottom();
+  };
+  side.querySelector('.close').onclick = () => selectNode(null);
+  side.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => { sideTab = b.dataset.t; renderSide(true); });
+}
+function startRename(n) {
+  const h2 = side.querySelector('#detail h2');
+  if (!h2 || sideBusy) return;
+  sideBusy = true;
+  h2.innerHTML = `<input id="renameIn" maxlength="60" spellcheck="false">`;
+  const inp = h2.querySelector('input');
+  inp.value = title(n); inp.focus(); inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true; sideBusy = false;
+    if (save) await saveName(n, inp.value);
+    renderSide(true);
+  };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+  inp.onblur = () => finish(true);
+}
+// Show the new name at once; also tell Claude Code so the terminal and the session list agree.
+async function saveName(n, raw) {
+  const name = clean(raw).replace(/[\r\n]/g, ' ');
+  if (!name || name === title(n)) return;
+  localNames[n.id] = { name, was: n.live?.name || '' };
+  localStorage.setItem('swarmNames', JSON.stringify(localNames));
+  let note = 'Renamed here only (the chat could not receive /rename now).';
+  if (n.live?.canSend) {
+    try {
+      const r = await api('/send/' + n.id, { method: 'POST', body: JSON.stringify({ text: '/rename ' + name }) });
+      if (r.ok) note = 'Renamed.'; else note = 'Renamed here only: ' + ((await r.json()).error || 'send failed');
+    } catch { note = 'Renamed here only: server not reachable.'; }
+  }
+  chatNote = note; setTimeout(() => { chatNote = ''; }, 6000);
+  emit('change'); renderBottom(); renderSide(true);
+}
+// Right-click a session's character on the map: a rename box opens right under the pointer.
+function renameAt(sid, x, y) {
+  const n = sessions.get(sid);
+  if (!n) return;
+  document.getElementById('mapRename')?.remove();
+  const inp = document.createElement('input');
+  inp.id = 'mapRename'; inp.maxLength = 60; inp.spellcheck = false; inp.value = title(n);
+  inp.style.left = Math.max(140, Math.min(innerWidth - 140, x)) + 'px';
+  inp.style.top = Math.min(innerHeight - 50, y) + 'px';
+  document.body.appendChild(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => { if (done) return; done = true; inp.remove(); if (save) saveName(n, inp.value); };
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+}
+function wireGroupBar(n) {
+  side.querySelector('#bRename').onclick = () => startRename(n);
+  const ren = side.querySelector('h2 .ren'); if (ren) ren.onclick = () => startRename(n);
+  const bp = side.querySelector('#bPin'); if (bp) bp.onclick = () => { window.swarmMap?.pin(n.id, !window.swarmMap.pinned(n.id)); renderSide(true); };
+  const mv = side.querySelector('#bMove') || {};
+  mv.onpointerdown = (e) => {
+    e.preventDefault(); mv.setPointerCapture(e.pointerId); mv.classList.add('drag'); sideBusy = true;
+    let lx = e.clientX, ly = e.clientY;
+    mv.onpointermove = (m) => { window.swarmMap?.moveGroup(n.id, m.clientX - lx, m.clientY - ly, false); lx = m.clientX; ly = m.clientY; };
+    mv.onpointerup = mv.onpointercancel = () => {
+      mv.onpointermove = mv.onpointerup = mv.onpointercancel = null; mv.classList.remove('drag'); sideBusy = false;
+      window.swarmMap?.moveGroup(n.id, 0, 0, true); renderSide(true);
+    };
+  };
+}
+// ------------------------------- new chat ---------------------------------
+const newpop = document.getElementById('newpop'), newCwd = document.getElementById('newCwd');
+const newNote = document.getElementById('newnote'), newModel = document.getElementById('newModel');
+let pendingNew = null;               // {t, cwd, name}: select the chat when it shows up
+document.getElementById('bNew').onclick = () => {
+  const open = !newpop.classList.contains('on');
+  newpop.classList.toggle('on', open);
+  if (!open) return;
+  const cwds = [...new Set([...sessions.values()].sort((a, b) => b.last - a.last).map((s) => s.cwd).filter(Boolean))];
+  document.getElementById('newCwds').innerHTML = cwds.map((c) => `<option value="${esc(c)}">`).join('');
+  const sel = selected?.sid && sessions.get(selected.sid);
+  newCwd.value = sel?.cwd || cwds[0] || '';
+  newNote.textContent = ''; document.getElementById('newName').value = '';
+};
+document.getElementById('newCancel').onclick = () => newpop.classList.remove('on');
+newpop.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('newGo').click(); if (e.key === 'Escape') { e.stopPropagation(); newpop.classList.remove('on'); } });
+document.getElementById('newGo').onclick = async () => {
+  localStorage.setItem('swarmNewModel', newModel.value);
+  newNote.textContent = 'Opening…';
+  try {
+    const name = clean(document.getElementById('newName').value);
+    const r = await api('/new', { method: 'POST', body: JSON.stringify({ model: newModel.value, cwd: newCwd.value.trim(), name }) });
+    const j = await r.json();
+    if (!r.ok) { newNote.textContent = j.error || 'Failed.'; return; }
+    pendingNew = { t: now() - 2000, cwd: j.cwd, name };
+    newNote.textContent = 'Opened minimized. It appears on the map in a few seconds; click it to chat.';
+    setTimeout(() => newpop.classList.remove('on'), 1500);
+  } catch { newNote.textContent = 'Server not reachable.'; }
+};
+function adoptNew() {
+  if (!pendingNew) return;
+  if (now() - pendingNew.t > 120e3) { pendingNew = null; return; }
+  const s = [...sessions.values()].find((x) => x.start >= pendingNew.t && x.cwd === pendingNew.cwd);
+  if (!s) return;
+  pendingNew = null;
+  // Don't switch away from the chat you are in; only jump to the new one if nothing is selected.
+  if (!selected) selectNode(s);
+}
+function countUses(name) {
+  let k = 0;
+  for (const s of sessions.values()) for (const e of s.events) if (e.tool === 'Agent' || e.tool === 'Task') if ((e.target || '').startsWith(name + ':')) k++;
+  return k;
+}
+
+const list = document.getElementById('list');
+function renderBottom() {
+  renderChat();
+  const sel = findSelected();
+  document.getElementById('chip').innerHTML = sel && sel.kind !== 'avail'
+    ? `showing: ${esc(cut(sel.kind === 'session' ? title(sel) : sel.type, 40))} · <a href="#" id="clr" style="color:var(--work)">all</a>` : 'all sessions';
+  const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); selectNode(null); };
+  if (bottomTab === 'chat' || list.matches(':hover')) return;
+  let evs = timeline;
+  if (sel && sel.kind === 'session') evs = evs.filter((e) => e.sid === sel.id);
+  else if (sel && sel.kind === 'agent') evs = evs.filter((e) => e.aid === sel.id);
+  if (bottomTab === 'failures') evs = evs.filter((e) => e.ev === 'PostToolUseFailure');
+  evs = evs.slice(-200).reverse();
+  list.innerHTML = evs.map((e) => {
+    const s = sessions.get(e.sid);
+    const who = e.aid ? (s?.agents.get(e.aid)?.type || e.type || 'agent') : s ? cut(title(s), 30) : e.sid;
+    return `<div class="ev"><span class="tm">${hhmm(e.t)}</span><span class="who">${esc(who)}</span>` +
+      `<span class="x${e.ev === 'PostToolUseFailure' ? ' o' : ''}">${esc(cut(evText(e), 260))}</span></div>`;
+  }).join('') || '<div class="empty">Nothing here.</div>';
+}
+document.querySelectorAll('#btabs button').forEach((b) => b.onclick = () => {
+  bottomTab = b.dataset.t;
+  renderBottom();
+});
+
+// ------------------------------- stream -----------------------------------
+function connect() {
+  const es = new EventSource('/stream'), live = document.getElementById('live');
+  es.addEventListener('backfill', (m) => {
+    sessions = new Map(); timeline = []; pings = [];
+    for (const l of JSON.parse(m.data)) apply(l, false);
+    prune(); layoutDirty = true; fitted = false;
+    live.className = 'live'; live.querySelector('span').textContent = 'Live';
+    pollLive().then(() => { renderHeader(); renderSide(true); renderBottom(); emit(userCam ? 'change' : 'reset'); });
+  });
+  es.onmessage = (m) => apply(m.data, true);
+  es.onerror = () => { live.className = 'live off'; live.querySelector('span').textContent = 'reconnecting'; };
+}
+
+setInterval(pollLive, 3000);
+setInterval(() => { if (recs.length) renderSide(); }, 30000);  // keeps the recording timer moving
+setInterval(() => {
+  for (const f of [prune, adoptNew, renderHeader, renderSide, renderBottom, () => emit('tick')])
+    try { f(); } catch (e) { console.error('[agent-swarm] tick', e); }
+}, 1000);
+connect();
+</script>
+<link rel="stylesheet" href="/static/map.css">
+<script type="module" src="/static/map.js"></script>
+</body>
+</html>

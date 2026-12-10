@@ -1,0 +1,258 @@
+# Agent Swarm
+
+See every Claude Code session and subagent on one live map, and steer them from it.
+
+Each session is a node in a ring with the tools it just used and the subagents it
+spawned. A comet flies on every tool call and an envelope on every prompt and reply.
+Click a session to read its chat, answer it, queue the next message, stop it, or end
+it. Everything stays on your machine.
+
+![Three Claude Code sessions working, one with a subagent, on the Agent Swarm map](docs/screenshot.png)
+
+The map is drawn with [kineviz.gl](https://gl.kineviz.com), Kineviz's GPU graph
+library for the browser.
+
+## Requirements
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Python 3.10+ | yes | yes | yes (`py`) |
+| Claude Code | yes | yes | yes |
+| Live map, activity, stats | yes | yes | yes |
+| Chat tab: read a session | yes | yes | yes |
+| Reply, queue, stop, end from the page | kitty or tmux | kitty or tmux | use WSL (Linux column) |
+| **+ New chat** | kitty or tmux | kitty or tmux | Windows Terminal (reply in its tab) |
+
+Developed and tested on Linux. The macOS and Windows paths are written from each
+platform's docs and not yet tested on those machines; issues welcome.
+
+Node.js 18+ is needed once, to build the map (`viewer/map/`). The built bundle is not
+in the repo because it includes kineviz.gl, which has its own licence.
+
+## Quickstart
+
+```bash
+git clone <this repo> agent-swarm && cd agent-swarm
+(cd viewer/map && npm install && npm run build)   # builds viewer/static/map.js
+python3 install.py          # adds the recording hook to ~/.claude/settings.json (backup made)
+python3 viewer/server.py    # then open http://127.0.0.1:47811/
+```
+
+Start a new Claude Code session (sessions opened before the install aren't recorded)
+and it appears on the map within a second.
+
+`viewer/open.sh` starts the server if needed and opens the map in its own app window
+(Linux, macOS). On Windows use `py install.py` and `py viewer\server.py`.
+
+To reply from the page, run your sessions in **kitty** with remote control on, or
+inside **tmux** (see [Terminals](#terminals)).
+
+## What you can do
+
+- **Map.** You on top, sessions in a row, subagents below. Orbit = working, yellow
+  pulse = waiting for you, grey = idle, orange = a tool failed. Drag to pan, wheel to
+  zoom, drag a node to move it, `F` to fit, `L` to switch layout, right-click a
+  session for Rename, Open chat, Focus, End session, Pin.
+- **Chat tab.** The session's recent messages, read from its transcript on demand.
+  **Send** types into the session. While it works, the button reads **Queue**: Claude
+  Code picks the message up as soon as it can. **Stop** presses Esc and clears the
+  input box, so your next message starts clean. Files dropped or pasted are saved
+  and their path is sent.
+- **+ New chat.** Pick a model, a folder and a name; it starts in the background
+  (minimized kitty window, detached tmux session, or a Windows Terminal tab).
+- **End session.** Types your end command (for example `/exit`, or a skill that
+  writes a summary first), then closes the session once it finishes. If the last
+  reply asks you something, it waits for your answer.
+- **Timeline / Failures.** Every event, filtered to the selected session.
+
+`python3 summary.py` prints the last 7 days from the log: sessions by context size,
+agents, tools. `--tail 30` shows the last 30 events.
+
+## Make it yours
+
+All personal settings live in one file outside the repo,
+`~/.config/agent-harness/config.json` (or the path in `$AGENT_HARNESS_CONFIG`).
+Every key is optional:
+
+```json
+{
+  "port": 47811,
+  "end_command": "/exit",
+  "terminal": "tmux",
+  "models": [
+    {"id": "claude-opus-5-5", "label": "Opus 5.5"},
+    {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"}
+  ],
+  "titles_dir": "~/.cache/my-session-titles",
+  "sprites_dir": "~/.config/agent-harness/sprites",
+  "agent_sprites": {"Explore": "Owl", "general-purpose": "Knight"},
+  "extras_dir": "~/my-agent-swarm-extras",
+  "remote": {"host": "my-box.my-tailnet.ts.net:8462", "login": "me@example.com"}
+}
+```
+
+| Key | What it does |
+|---|---|
+| `port` | Where the page is served (127.0.0.1 only). |
+| `end_command` | What **End session** types. Unset = no End button. |
+| `terminal` | What **+ New chat** opens: `kitty`, `tmux` or `wt`. Unset = the first one installed. |
+| `models` | The model list in **+ New chat**. |
+| `titles_dir` | Optional folder with one file per session id holding a title, for sessions you didn't name. |
+| `sprites_dir` | Your characters (below). |
+| `agent_sprites` | Which character each subagent type gets. |
+| `extras_dir` | Your own tabs and server add-ons (below). |
+| `remote` | Phone access through a proxy (below). |
+
+Command-line flags (`--port`, `--end-command`, `--titles`, `--remote-host`,
+`--remote-login`) override the file.
+
+### Characters
+
+Without sprites, sessions and subagents are plain nodes. To give them pixel-art
+characters, put sprite strips in `sprites_dir`, one PNG per character (frames side by
+side), plus a `manifest.json`:
+
+```json
+{
+  "Knight": {"w": 32, "h": 32, "f": 8, "role": "party", "battle": [0, 1, 2, 3], "walk": [4, 5, 6, 7]},
+  "Owl":    {"w": 16, "h": 16, "f": 4, "role": "npc",   "battle": [0, 1, 2, 3], "walk": [0, 1, 2, 3]}
+}
+```
+
+`w`/`h` = frame size, `f` = frame count, `role`: `party` characters go to sessions
+(no two live sessions share one), `npc` characters to subagents. Frame lists (indexes
+into the strip):
+
+| Key | Plays |
+|---|---|
+| `idle` | optional single frame while it stands (default `0`) |
+| `battle` | looped while it works |
+| `walk` | while you drag it |
+| `atk` | optional, once every few seconds while it works |
+| `cast` | optional, on a session when it spawns a subagent |
+| `summon` | optional, on a subagent as it appears (after the circle) |
+| `rise` | optional flag (`true`): the subagent rises out of the ground instead |
+
+Optional extras: a `SummonFx` entry (`w`, `h`, `f`, and `base` = pixels from the
+bottom of its frame to the ground line) is the magic circle drawn when a subagent
+appears, and a `you.png` replaces the "You" node.
+
+Where to get sprites (check each pack's licence before you share screenshots or
+videos):
+
+- [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack), by pixel-boy and AAA: CC0, free, a full cast.
+- [Tiny RPG Forest](https://ansimuz.itch.io/tiny-rpg-forest), by ansimuz: CC0, free.
+- [Old hero](https://atari-boy.itch.io/oldherocharacter) and [Skull Wolf](https://atari-boy.itch.io/skull-wolf-pixel-art), by Atari Boy: CC0, free.
+- [8 Directional Knight](https://hormelz.itch.io/8-directional-knight), by Hormelz: CC0, pay what you want.
+- [Tiny RPG Character Asset Pack](https://zerie.itch.io/tiny-rpg-character-asset-pack), by Zerie: paid; fine on your own machine, not for re-uploading.
+- [CC0 characters on itch.io](https://itch.io/game-assets/assets-cc0/tag-characters) and [free pixel art on itch.io](https://itch.io/game-assets/free/tag-pixel-art): hundreds more.
+- [The Spriters Resource](https://www.spriters-resource.com/): sheets from published games. Keep those on your own machine; don't publish them.
+
+### Your own tabs
+
+`extras_dir` can hold an `extras.py` that the server loads at start:
+
+```python
+TABS = [{"id": "mytab", "label": "My tab", "script": "mytab.js"}]   # a browser bundle in extras_dir
+ROUTES = {"/mytab/data": lambda query: (200, {"hello": "world"})}  # GET endpoints for it
+def cards(): return [{"title": "Backup running", "tag": "nas", "since": 1765400000, "detail": "42%"}]  # side panel
+def start(): pass                                                  # background threads, if any
+```
+
+A tab gets a header button and a `<div id="mytab">` to render into. Its script is
+served at `/extras/<tab id>.js`; nothing else in the folder is served.
+
+### Phone access
+
+The server only listens on 127.0.0.1. To use it from your phone, put a reverse proxy
+in front (for example `tailscale serve --bg --https=8462 http://127.0.0.1:47811`),
+set `remote.host` to the address the proxy forwards, and set a PIN:
+
+```bash
+python3 viewer/server.py --set-pin
+```
+
+Remote requests get the page without a key; the PIN trades for one kept on the
+phone. Five wrong PINs lock it for 15 minutes; a new PIN revokes every phone. With
+`remote.login`, the proxy must also forward that `Tailscale-User-Login`.
+
+## Terminals
+
+**kitty** (Linux, macOS): add to `kitty.conf`, then open new windows:
+
+```
+allow_remote_control socket-only
+# Linux:
+listen_on unix:@kitty-{kitty_pid}
+# macOS (instead of the line above):
+# listen_on unix:/tmp/kitty-{kitty_pid}
+```
+
+**tmux** (Linux, macOS, WSL): nothing to set up. Run `claude` inside tmux and the
+page can type into it. `"terminal": "tmux"` makes **+ New chat** start detached
+tmux sessions (`tmux attach` to see one).
+
+**Windows:** the map and Chat tab work natively. Typing into a session needs kitty or
+tmux, so for the full experience run Claude Code and this server inside WSL.
+
+Sessions in any other terminal still show on the map; reply in their own window.
+
+## Run it in the background
+
+Linux (systemd user unit), save as `~/.config/systemd/user/agent-swarm.service`:
+
+```ini
+[Unit]
+Description=Agent Swarm
+[Service]
+ExecStart=/usr/bin/python3 /path/to/agent-swarm/viewer/server.py
+Restart=on-failure
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user enable --now agent-swarm.service
+```
+
+macOS: a LaunchAgent with the same command, or `nohup python3 viewer/server.py &`.
+
+## Privacy
+
+The hook writes one line per event to `~/.local/share/agent-harness/events.jsonl`
+(or `$AGENT_HARNESS_DIR`): time, event, session, folder, agent, tool, token counts,
+and a short target per tool call. The target is a file path, URL, search pattern or
+query (up to 140 characters), a command's description or, without one, its first 90
+characters, a subagent's type and description, or a task subject. Failed calls also
+keep the first 160 characters of the error. Tokens, keys and passwords in those are
+masked.
+
+It never stores your prompts (only their length), file contents, tool output or model
+answers.
+
+The Chat tab reads a session's transcript on demand and keeps nothing. Every action
+(POST) and the Chat tab need a per-install token embedded in the page plus a
+matching Host/Origin, so another website can't drive or read them; the other
+read-only endpoints check the Host. `AGENT_HARNESS_ONLY_CWD=/some/folder` shows only
+sessions inside that folder (handy for screen recordings).
+
+## Uninstall
+
+```bash
+python3 install.py --uninstall
+rm -rf ~/.local/share/agent-harness ~/.config/agent-harness
+```
+
+Screenshot characters: [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack) by pixel-boy and AAA (CC0).
+
+## Licence
+
+MIT for the code in this repo (see `LICENSE`). kineviz.gl is not in the repo; `npm install` fetches it, and it has its own licence (free for noncommercial use; see below).
+
+## Built with
+
+- [kineviz.gl](https://gl.kineviz.com) (`@kineviz/gl`): the map, trips, rings and
+  labels. Installed from npm by the build step, so the bundle you build on your machine
+  includes it. kineviz.gl has its own licence, free for noncommercial use; business use
+  needs a licence from Kineviz. See the `LICENSE` file inside `node_modules/@kineviz/gl/`.
+- React, three.js, esbuild. The Python side uses only the standard library.
