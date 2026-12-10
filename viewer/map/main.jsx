@@ -1,4 +1,4 @@
-// Agent Swarm map, rendered with kineviz.gl (@kineviz/gl).
+// Graph Quest map, rendered with kineviz.gl (@kineviz/gl).
 //
 // Built on the pattern of the official example "A thousand AI agents ship a
 // release" (gl.kineviz.com, scenario-agent-dev-team), fed by live events
@@ -375,7 +375,7 @@ function SwarmMap({ container }) {
     const run = async (fit) => {
       if (busy) { again = true; return; }
       busy = true;
-      try { await sync.current(fit); } catch (e) { console.error('[agent-swarm] sync', e); }
+      try { await sync.current(fit); } catch (e) { console.error('[graph-quest] sync', e); }
       busy = false;
       if (again) { again = false; run(false); }
     };
@@ -527,11 +527,12 @@ function SwarmMap({ container }) {
     cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5';
     container.appendChild(cv);
     const ctx = cv.getContext('2d');
-    const strips = new Map();                       // name -> HTMLImageElement (whole strip)
+    const strips = new Map();                       // strip url -> HTMLImageElement
     const born = new Map();                         // node id -> first time drawn (summon / cast animations)
-    const strip = (name) => {
-      let im = strips.get(name);
-      if (!im) { im = new Image(); im.src = `/sprites/${encodeURIComponent(name)}.png`; strips.set(name, im); }
+    const strip = (name) => {                       // by url: packs can share character names
+      const url = S.sprites[name]?.url || `/sprites/${encodeURIComponent(name)}.png`;
+      let im = strips.get(url);
+      if (!im) { im = new Image(); im.src = url; strips.set(url, im); }
       return im.complete && im.naturalWidth ? im : null;
     };
     const imgSet = new Map();                       // node id -> url last given to the engine

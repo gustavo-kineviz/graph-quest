@@ -1,5 +1,5 @@
 {
-  "name": "agent-swarm-map",
+  "name": "graph-quest-map",
   "private": true,
   "type": "module",
   "scripts": {

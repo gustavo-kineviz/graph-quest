@@ -1,13 +1,14 @@
-# Agent Swarm
+# Graph Quest
 
 See every Claude Code session and subagent on one live map, and steer them from it.
 
 Each session is a node in a ring with the tools it just used and the subagents it
 spawned. A comet flies on every tool call and an envelope on every prompt and reply.
 Click a session to read its chat, answer it, queue the next message, stop it, or end
-it. Everything stays on your machine.
+it. Sessions show up as pixel-art heroes and subagents as their familiars, from free
+CC0 packs that ship with the repo. Everything stays on your machine.
 
-![Three Claude Code sessions working, one with a subagent, on the Agent Swarm map](docs/screenshot.png)
+![Three Claude Code sessions working, one with a subagent, on the Graph Quest map](docs/screenshot.png)
 
 The map is drawn with [kineviz.gl](https://gl.kineviz.com), Kineviz's GPU graph
 library for the browser.
@@ -32,7 +33,7 @@ in the repo because it includes kineviz.gl, which has its own licence.
 ## Quickstart
 
 ```bash
-git clone <this repo> agent-swarm && cd agent-swarm
+git clone <this repo> graph-quest && cd graph-quest
 (cd viewer/map && npm install && npm run build)   # builds viewer/static/map.js
 python3 install.py          # adds the recording hook to ~/.claude/settings.json (backup made)
 python3 viewer/server.py    # then open http://127.0.0.1:47811/
@@ -84,9 +85,10 @@ Every key is optional:
     {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"}
   ],
   "titles_dir": "~/.cache/my-session-titles",
+  "sprite_pack": "ninja-adventure",
   "sprites_dir": "~/.config/agent-harness/sprites",
   "agent_sprites": {"Explore": "Owl", "general-purpose": "Knight"},
-  "extras_dir": "~/my-agent-swarm-extras",
+  "extras_dir": "~/my-graph-quest-extras",
   "remote": {"host": "my-box.my-tailnet.ts.net:8462", "login": "me@example.com"}
 }
 ```
@@ -98,7 +100,8 @@ Every key is optional:
 | `terminal` | What **+ New chat** opens: `kitty`, `tmux` or `wt`. Unset = the first one installed. |
 | `models` | The model list in **+ New chat**. |
 | `titles_dir` | Optional folder with one file per session id holding a title, for sessions you didn't name. |
-| `sprites_dir` | Your characters (below). |
+| `sprite_pack` | Default character pack: a folder name in `sprites/`, `mixed`, or `custom` (below). |
+| `sprites_dir` | Your own characters (below). |
 | `agent_sprites` | Which character each subagent type gets. |
 | `extras_dir` | Your own tabs and server add-ons (below). |
 | `remote` | Phone access through a proxy (below). |
@@ -108,9 +111,21 @@ Command-line flags (`--port`, `--end-command`, `--titles`, `--remote-host`,
 
 ### Characters
 
-Without sprites, sessions and subagents are plain nodes. To give them pixel-art
-characters, put sprite strips in `sprites_dir`, one PNG per character (frames side by
-side), plus a `manifest.json`:
+Three free CC0 packs ship in `sprites/`, so the map has characters out of the box:
+
+| Pack | By | Characters |
+|---|---|---|
+| [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack) (default) | pixel-boy and AAA | 6 heroes, 3 familiars |
+| [Tiny RPG Forest](https://ansimuz.itch.io/tiny-rpg-forest) | ansimuz | forest hero, treant, mole |
+| [Old Hero](https://atari-boy.itch.io/oldherocharacter) and [Skull Wolf](https://atari-boy.itch.io/skull-wolf-pixel-art) | Atari Boy | old hero, skull wolf |
+
+Pick one from the **Characters** menu above the map, or *All packs (mixed)*. **Shuffle**
+deals everyone a new character from the same pack. Both choices are kept in your
+browser. Set a default with `"sprite_pack": "tiny-rpg-forest"` in the config.
+
+To use your own characters, put sprite strips in `sprites_dir`, one PNG per character
+(frames side by side), plus a `manifest.json`. They show up in the menu as *My sprites*
+(and become the default). Copy a folder from `sprites/` to start from a working example:
 
 ```json
 {
@@ -199,20 +214,20 @@ Sessions in any other terminal still show on the map; reply in their own window.
 
 ## Run it in the background
 
-Linux (systemd user unit), save as `~/.config/systemd/user/agent-swarm.service`:
+Linux (systemd user unit), save as `~/.config/systemd/user/graph-quest.service`:
 
 ```ini
 [Unit]
-Description=Agent Swarm
+Description=Graph Quest
 [Service]
-ExecStart=/usr/bin/python3 /path/to/agent-swarm/viewer/server.py
+ExecStart=/usr/bin/python3 /path/to/graph-quest/viewer/server.py
 Restart=on-failure
 [Install]
 WantedBy=default.target
 ```
 
 ```bash
-systemctl --user enable --now agent-swarm.service
+systemctl --user enable --now graph-quest.service
 ```
 
 macOS: a LaunchAgent with the same command, or `nohup python3 viewer/server.py &`.
@@ -247,7 +262,8 @@ Screenshot characters: [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventu
 
 ## Licence
 
-MIT for the code in this repo (see `LICENSE`). kineviz.gl is not in the repo; `npm install` fetches it, and it has its own licence (free for noncommercial use; see below).
+MIT for the code in this repo (see `LICENSE`). The character packs in `sprites/` are
+CC0 1.0 by their authors (credits in each folder's `CREDITS.md`). kineviz.gl is not in the repo; `npm install` fetches it, and it has its own licence (free for noncommercial use; see below).
 
 ## Built with
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Swarm</title>
+<title>Graph Quest</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -214,7 +214,7 @@
   if (key) return;
   const box = document.createElement('div');
   box.id = 'pin-gate';
-  box.innerHTML = '<form><div class="t">Agent Swarm</div><input type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" autofocus><button>Unlock</button><div class="m"></div></form>';
+  box.innerHTML = '<form><div class="t">Graph Quest</div><input type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" autofocus><button>Unlock</button><div class="m"></div></form>';
   const st = document.createElement('style');
   st.textContent = '#pin-gate{position:fixed;inset:0;z-index:99999;background:#111318;display:flex;align-items:center;justify-content:center;font:16px system-ui,sans-serif;color:#ddd}#pin-gate form{display:flex;flex-direction:column;gap:12px;width:min(280px,80vw)}#pin-gate .t{font-size:22px;font-weight:600;text-align:center}#pin-gate input{font-size:24px;letter-spacing:6px;text-align:center;padding:10px;border-radius:8px;border:1px solid #444;background:#1b1e25;color:#fff}#pin-gate button{font-size:18px;padding:10px;border:0;border-radius:8px;background:#5b4bd6;color:#fff}#pin-gate .m{min-height:1.2em;text-align:center;color:#f08a7a;font-size:14px}';
   document.head.appendChild(st);
@@ -235,7 +235,7 @@
 </script>
 <div id="app">
   <header>
-    <h1>Agent Swarm</h1>
+    <h1>Graph Quest</h1>
     <nav id="views" style="display:none"><button data-v="agents" class="on">Agents</button></nav>
     <div class="stats" id="hstats"></div>
     <div class="live off" id="live"><i></i><span>connecting</span></div>
@@ -247,6 +247,8 @@
       <div id="tools">
         <select id="layoutSel" title="Layout. Auto picks by how many sessions are on the map (L cycles)"></select>
         <button id="bFit" title="Fit everything (F)">Fit</button>
+        <select id="packSel" title="Character pack (free CC0 packs, or your own sprites_dir)"></select>
+        <button id="bShuffle" title="Give everyone a different character from the same pack">Shuffle</button>
         <button id="bAvail" title="Agents defined in .claude/agents but not running">Available agents</button>
         <button id="bIdle" class="on" title="Show sessions idle over 10 min">Idle sessions</button>
         <button id="bNew" class="on" title="Open a new Claude Code chat in a terminal">+ New chat</button>
@@ -690,7 +692,7 @@ function renderHeader() {
     `<span>out <b>${kfmt(out)}</b> · <b>${calls}</b> tool calls (6h)</span>`;
   document.getElementById('mapsum').textContent =
     `${list.length} sessions · ${working} running · ${turn} waiting on you` + (opts.avail ? ` · ${availableAgents().length} agents available` : '');
-  document.title = turn ? `(${turn}) Agent Swarm` : 'Agent Swarm';
+  document.title = turn ? `(${turn}) Graph Quest` : 'Graph Quest';
 }
 
 const side = document.getElementById('side');
@@ -734,17 +736,42 @@ function renderSide(force) {
 // Sessions get a "party" character, kept per session id, no two live sessions alike.
 // Subagents get an "npc" by agent type (config "agent_sprites": {type: name}), else one by hash.
 let SPR = {};
-fetch('/sprites/manifest.json').then((r) => (r.ok ? r.json() : {})).then((j) => { SPR = j; renderSide(true); }).catch(() => {});
+// Character packs: the bundled CC0 packs (repo folder sprites/), your own sprites_dir ("custom"),
+// or all bundled packs mixed. The pick and the Shuffle seed are kept in this browser.
+let PACK = '', SHUF = +(localStorage.getItem('swarmShuffle') || 0);
+function loadPack(id) {
+  PACK = id; localStorage.setItem('swarmPack', id);
+  fetch(`/sprites/${encodeURIComponent(id)}/manifest.json`).then((r) => (r.ok ? r.json() : {})).then((j) => {
+    for (const [n, e] of Object.entries(j)) if (e && !e.url) e.url = `/sprites/${encodeURIComponent(id)}/${encodeURIComponent(n)}.png`;
+    SPR = j; for (const k of Object.keys(sprSeat)) delete sprSeat[k]; renderSide(true);
+  }).catch(() => {});
+}
+fetch('/sprites/packs.json').then((r) => (r.ok ? r.json() : { packs: [] })).then(({ packs, default: def }) => {
+  if (!packs.length) { packSel.style.display = bShuffle.style.display = 'none'; return; }
+  packSel.innerHTML = packs.map((p) => `<option value="${esc(p.id)}">Characters: ${esc(p.title)}</option>`).join('');
+  const saved = localStorage.getItem('swarmPack');
+  packSel.value = packs.some((p) => p.id === saved) ? saved : def;
+  loadPack(packSel.value);
+}).catch(() => {});
+packSel.onchange = () => { loadPack(packSel.value); packSel.blur(); };
+bShuffle.onclick = () => {
+  SHUF++; localStorage.setItem('swarmShuffle', SHUF);
+  for (const k of Object.keys(sprSeat)) delete sprSeat[k]; renderSide(true);
+};
 const NPC_BY_TYPE = {};
-const npcNames = () => Object.keys(SPR).filter((n) => SPR[n].role === 'npc');
+const chars = () => Object.keys(SPR).filter((n) => SPR[n] && SPR[n].battle);   // skips SummonFx
+// A pack with no "npc" (or no "party") characters lends the other role, so every node gets one.
+const npcNames = () => { const c = chars(), n = c.filter((k) => SPR[k].role === 'npc'); return n.length ? n : c; };
+const partyNames = () => { const c = chars(), n = c.filter((k) => SPR[k].role === 'party'); return n.length ? n : c; };
 const sprSeat = JSON.parse(localStorage.getItem('swarmSeats') || localStorage.getItem('ctSeats') || '{}');
-const hashStr = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const hashStr = (t) => [...(SHUF + ':' + t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 function spriteFor(o, isAgent) {
-  const names = Object.keys(SPR); if (!names.length) return null;
-  if (isAgent) { const spare = npcNames(); return (SPR[NPC_BY_TYPE[o.type]] && NPC_BY_TYPE[o.type]) || (spare.length ? spare[hashStr(o.type || '') % spare.length] : null); }
+  if (!chars().length) return null;
+  if (isAgent) { const spare = npcNames(); return (!SHUF && SPR[NPC_BY_TYPE[o.type]] && NPC_BY_TYPE[o.type]) || (spare.length ? spare[hashStr(o.type || '') % spare.length] : null); }
   if (sprSeat[o.id] && SPR[sprSeat[o.id]]) return sprSeat[o.id];
-  const party = names.filter((n) => SPR[n].role === 'party'); if (!party.length) return null;
   const taken = new Set([...sessions.keys()].filter((id) => id !== o.id).map((id) => sprSeat[id]));
+  let party = partyNames(); if (!party.length) return null;
+  if (party.every((n) => taken.has(n))) party = chars();   // small pack: borrow the other characters before repeating
   let k = hashStr(o.id) % party.length;
   for (let i = 0; i < party.length && taken.has(party[k]); i++) k = (k + 1) % party.length;
   sprSeat[o.id] = party[k];
@@ -756,7 +783,7 @@ function spriteHtml(o, isAgent, st) {
   const walk = st === 'work', nb = e.battle.length;
   const delay = walk ? ` animation-delay:-${Date.now() % (nb * 170)}ms;` : '';
   return `<div class="spr${walk ? ' walk' : ''}" title="${esc(n)}" style="--w:${e.w};--h:${e.h};--f:${e.f};--s:${e.battle[0]};--n:${nb};` +
-    `background-image:url(/sprites/${encodeURIComponent(n)}.png);${delay}"></div>`;
+    `background-image:url(${e.url});${delay}"></div>`;
 }
 function roleCard(o, isAgent) {
   const st = stateOf(o), c = colourOf(o);
@@ -1206,7 +1233,7 @@ setInterval(pollLive, 3000);
 setInterval(() => { if (recs.length) renderSide(); }, 30000);  // keeps the recording timer moving
 setInterval(() => {
   for (const f of [prune, adoptNew, renderHeader, renderSide, renderBottom, () => emit('tick')])
-    try { f(); } catch (e) { console.error('[agent-swarm] tick', e); }
+    try { f(); } catch (e) { console.error('[graph-quest] tick', e); }
 }, 1000);
 connect();
 </script>

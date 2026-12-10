@@ -120,6 +120,42 @@ def _load_config() -> dict:
         return {}
 
 
+def _pack_ids() -> list[str]:
+    ids = sorted(d.name for d in PACKS_DIR.iterdir() if (d / "manifest.json").is_file()) if PACKS_DIR.is_dir() else []
+    return sorted(ids, key=lambda i: i != "ninja-adventure")   # the full cast first
+
+
+def _sprite_packs() -> dict:
+    """Character packs for the page menu: your own folder first (if any), the bundled ones, then all mixed."""
+    packs = []
+    if SPRITES_DIR and (SPRITES_DIR / "manifest.json").is_file():
+        packs.append({"id": "custom", "title": "My sprites (sprites_dir)"})
+    for pid in _pack_ids():
+        c = PACKS_DIR / pid / "CREDITS.md"
+        first = c.read_text().splitlines()[0].lstrip("# ").strip() if c.is_file() else pid
+        packs.append({"id": pid, "title": first})
+    if len(_pack_ids()) > 1:
+        packs.append({"id": "mixed", "title": "All packs (mixed)"})
+    ids = [p["id"] for p in packs]
+    default = SPRITE_PACK if SPRITE_PACK in ids else ("custom" if "custom" in ids else ("ninja-adventure" if "ninja-adventure" in ids else (ids[0] if ids else "")))
+    return {"packs": packs, "default": default}
+
+
+def _mixed_manifest() -> dict:
+    """Every bundled pack in one manifest; each entry carries its own url (names can repeat across packs)."""
+    from urllib.parse import quote
+    out = {}
+    for pid in _pack_ids():
+        try:
+            man = json.loads((PACKS_DIR / pid / "manifest.json").read_text())
+        except (OSError, ValueError):
+            continue
+        for name, e in man.items():
+            if isinstance(e, dict) and name != "SummonFx":
+                out[name if name not in out else f"{name} ({pid})"] = {**e, "url": f"/sprites/{pid}/{quote(name)}.png"}
+    return out
+
+
 def _dir(v) -> Path | None:
     return Path(os.path.expanduser(v)) if isinstance(v, str) and v.strip() else None
 
@@ -127,6 +163,8 @@ def _dir(v) -> Path | None:
 CFG = _load_config()
 MODELS = [m for m in (CFG.get("models") or DEFAULT_MODELS) if isinstance(m, dict) and m.get("id")]
 SPRITES_DIR = _dir(CFG.get("sprites_dir")) or Path.home() / ".config/agent-harness/sprites"
+PACKS_DIR = HERE.parent / "sprites"   # bundled CC0 character packs, one folder each (manifest.json + strips)
+SPRITE_PACK = CFG.get("sprite_pack") or ""   # default pack id; empty = your sprites_dir if it has a manifest, else ninja-adventure
 EXTRAS_DIR = _dir(CFG.get("extras_dir"))
 TERMINAL_CFG = CFG.get("terminal") or ""   # kitty | tmux | wt; empty = first one installed (new_chat)
 EXTRA_ROUTES: dict = {}
@@ -592,8 +630,19 @@ class Handler(BaseHTTPRequestHandler):
             name = self.path[len("/extras/"):].split("?")[0]
             scripts = {t["id"] + ".js": t["script"] for t in EXTRA_TABS}  # only tab bundles, never extras.py
             self._file(EXTRAS_DIR if name in scripts else None, scripts.get(name, ""))
+        elif self.path.split("?")[0] == "/sprites/packs.json":
+            self._json(200, _sprite_packs())
+        elif self.path.split("?")[0] == "/sprites/mixed/manifest.json":
+            self._json(200, _mixed_manifest())
         elif self.path.startswith("/sprites/"):
-            self._file(SPRITES_DIR, self.path[len("/sprites/"):].split("?")[0])
+            rest = self.path[len("/sprites/"):].split("?")[0]
+            pack, _, name = rest.partition("/")
+            if name and pack == "custom":
+                self._file(SPRITES_DIR, name)
+            elif name and (PACKS_DIR / pack / "manifest.json").is_file():
+                self._file(PACKS_DIR / pack, name)
+            else:
+                self._file(SPRITES_DIR, rest)   # you.png and older pages
         elif self.path.split("?")[0] in EXTRA_ROUTES:
             from urllib.parse import parse_qs, urlparse
             u = urlparse(self.path)
@@ -921,7 +970,7 @@ def main() -> None:
     load_extras()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     srv.daemon_threads = True
-    print(f"Agent Swarm on http://127.0.0.1:{a.port}/  (events: {LOG}, config: {CONFIG_FILE if CONFIG_FILE.is_file() else 'none'})", flush=True)
+    print(f"Graph Quest on http://127.0.0.1:{a.port}/  (events: {LOG}, config: {CONFIG_FILE if CONFIG_FILE.is_file() else 'none'})", flush=True)
     srv.serve_forever()
 
 

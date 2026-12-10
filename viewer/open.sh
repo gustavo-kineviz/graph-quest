@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open Agent Swarm in its own app window (Linux, macOS). Starts the server if it isn't up.
+# Open Graph Quest in its own app window (Linux, macOS). Starts the server if it isn't up.
 # Settings come from ~/.config/agent-harness/config.json (README "Make it yours").
 #   AGENT_HARNESS_PORT     default 47811 (match "port" in config.json if you changed it)
 #   AGENT_HARNESS_BROWSER  a Chromium-family browser to use for the app window
