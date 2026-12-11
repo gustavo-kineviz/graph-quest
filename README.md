@@ -66,10 +66,44 @@ inside **tmux** (see [Terminals](#terminals)).
 - **End session.** Types your end command (for example `/exit`, or a skill that
   writes a summary first), then closes the session once it finishes. If the last
   reply asks you something, it waits for your answer.
+- **Context gauge.** A bar under each session shows how full its context is: grey,
+  amber past 150k tokens, red past 250k. The side card and the panel show the number.
+- **Compact.** In the session panel, types `/compact` into the session. It turns red
+  when the gauge does.
 - **Timeline / Failures.** Every event, filtered to the selected session.
 
-`python3 summary.py` prints the last 7 days from the log: sessions by context size,
-agents, tools. `--tail 30` shows the last 30 events.
+## Token efficiency
+
+Every API call re-sends the whole conversation. Most of it is a cache read, but
+it is still paid on every call, so the cost per turn grows with context size: a
+turn at 300k reads about ten times what the same turn reads at 30k. Long chats that
+never compact are usually the biggest line on the bill, not the replies.
+
+The map makes that visible, and `summary.py` measures it:
+
+```
+python3 summary.py              # last 7 days
+python3 summary.py --red 200000 # what counts as an oversized context
+python3 summary.py --tail 30    # last 30 raw events
+```
+
+It prints output tokens, an estimate of context re-read (calls x context, per
+turn), the sessions that re-read the most, how many went past the red line without
+compacting, agents and tools used, and failures that repeat (each one is an extra
+turn). On the author's first week: 12 of 224 sessions passed 250k, 11 never
+compacted, and those 12 held about half of all re-read context.
+
+What helps, roughly in order:
+
+1. **Compact or start fresh at the red line.** `/compact` keeps a summary; a new chat
+   with a two-line handoff is often cheaper still.
+2. **One task per chat.** A new task in an old chat pays for all the old context.
+3. **Send reading to subagents.** A subagent's file reads stay in its own context;
+   only its answer comes back. A read-only search agent (Explore) is cheaper than a
+   general-purpose one for "find where X is".
+4. **Fix repeated failures.** A command that fails the same way every session is a
+   wasted turn each time; `summary.py` lists them.
+5. **Prefer text over screenshots** in browser automation when the text is enough.
 
 ## Make it yours
 
@@ -90,6 +124,8 @@ Every key is optional:
   "sprite_pack": "ninja-adventure",
   "sprites_dir": "~/.config/agent-harness/sprites",
   "agent_sprites": {"Explore": "Owl", "general-purpose": "Knight"},
+  "ctx_warn": 150000,
+  "ctx_red": 250000,
   "extras_dir": "~/my-graph-quest-extras",
   "remote": {"host": "my-box.my-tailnet.ts.net:8462", "login": "me@example.com"}
 }
@@ -105,6 +141,7 @@ Every key is optional:
 | `sprite_pack` | Default character pack: a folder name in `sprites/`, `mixed`, or `custom` (below). |
 | `sprites_dir` | Your own characters (below). |
 | `agent_sprites` | Which character each subagent type gets. |
+| `ctx_warn`, `ctx_red` | Context size (tokens) where the gauge turns amber and red. Defaults 150000 and 250000. |
 | `extras_dir` | Your own tabs and server add-ons (below). |
 | `remote` | Phone access through a proxy (below). |
 

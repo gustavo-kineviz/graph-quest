@@ -658,6 +658,17 @@ function SwarmMap({ container }) {
         const rows = wrap2(n.name, maxW);
         rows.forEach((r, i) => line(r, c.x, top + i * big * 1.2, maxW, `600 ${big}px ${FONT}`, '#ECECF0', null));
         if (n.state && ppw >= 5) line(n.state, c.x, top + rows.length * big * 1.2 + 2, maxW, `${small}px ${FONT}`, '#A9ABB5', MARK_C[n.st]);
+        // Context gauge under a session: bar fills toward ctxRed, grey -> amber -> red. Every turn re-reads
+        // this much, so a long bar is the cost to watch (Compact in the panel shrinks it).
+        const cx = n.role === 'session' && n.ref?.ctx, lvl = cx && S.ctxLevel?.(cx);
+        if (lvl && ppw >= 1.5) {   // the bar shows from far out; its number only when zoomed in
+          const by = top + rows.length * big * 1.2 + (n.state ? small * 1.2 + 6 : 4);
+          const bw = Math.max(44, Math.min(maxW, 12 * ppw)), bh = Math.max(4, ppw * 0.35), bx = c.x - bw / 2;
+          const red = S.config?.ctxRed || 250e3, f = Math.min(1, cx / red);
+          ctx.fillStyle = '#34353D'; ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = S.CTX_COL[lvl]; ctx.fillRect(bx, by, bw * f, bh);
+          if (ppw >= 5) line(`ctx ${cx >= 1e3 ? Math.round(cx / 1e3) + 'k' : cx}`, c.x, by + bh + 3, maxW, `${small - 1}px ${FONT}`, lvl === 'ok' ? '#A9ABB5' : S.CTX_COL[lvl], null);
+        }
       }
     };
     // Up to two lines by words in the current font; line() puts the ellipsis on what is left over.

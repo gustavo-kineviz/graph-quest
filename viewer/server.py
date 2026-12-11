@@ -166,6 +166,8 @@ SPRITES_DIR = _dir(CFG.get("sprites_dir")) or Path.home() / ".config/agent-harne
 PACKS_DIR = HERE.parent / "sprites"   # bundled CC0 character packs, one folder each (manifest.json + strips)
 SPRITE_PACK = CFG.get("sprite_pack") or ""   # default pack id; empty = your sprites_dir if it has a manifest, else ninja-adventure
 EXTRAS_DIR = _dir(CFG.get("extras_dir"))
+CTX_WARN = int(CFG.get("ctx_warn") or 150_000)   # context (tokens) where the map's gauge turns amber
+CTX_RED = int(CFG.get("ctx_red") or 250_000)     # ...and red, with Compact suggested
 TERMINAL_CFG = CFG.get("terminal") or ""   # kitty | tmux | wt; empty = first one installed (new_chat)
 EXTRA_ROUTES: dict = {}
 EXTRA_TABS: list[dict] = []
@@ -623,7 +625,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/config":
             self._json(200, {"endCommand": END_COMMAND, "models": MODELS,
                              "tabs": [{"id": t["id"], "label": t["label"]} for t in EXTRA_TABS],
-                             "agentSprites": CFG.get("agent_sprites") or {}})
+                             "agentSprites": CFG.get("agent_sprites") or {},
+                             "ctxWarn": CTX_WARN, "ctxRed": CTX_RED})
         elif self.path == "/cards":
             self._json(200, _extras_cards())
         elif self.path.startswith("/extras/"):

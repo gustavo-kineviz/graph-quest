@@ -337,6 +337,10 @@ const tilde = (s) => (HOME_DIR ? String(s ?? '').split(HOME_DIR + '/').join('~/'
 const clean = (s) => tilde((s || '').replace(/\s+/g, ' ').trim());
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
 const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n || 0));
+// Context gauge: every turn re-reads the whole context, so a long chat costs more per turn.
+// ok / warn / red against config.ctxWarn / ctxRed (defaults 150k / 250k).
+const CTX_COL = { ok: '#85878F', warn: '#E8A33D', red: '#FF5A4A' };
+const ctxLevel = (n) => (!n ? '' : n >= (config.ctxRed || 250e3) ? 'red' : n >= (config.ctxWarn || 150e3) ? 'warn' : 'ok');
 const ago = (ms) => (ms < 60e3 ? 'now' : ms < 3600e3 ? Math.round(ms / 60e3) + 'm' : (ms / 3600e3).toFixed(1) + 'h');
 const hhmm = (t) => new Date(t).toTimeString().slice(0, 8);
 const base = (p) => (p || '?').replace(/\/+$/, '').split('/').pop();
@@ -402,7 +406,7 @@ function apply0(line, live) {
       s.state = 'turn'; s.since = t; s.doing = '';
       if (e.ctx) s.ctx = e.ctx; if (e.out) s.out += e.out; if (e.model) s.model = e.model;
       break;
-    case 'PreCompact': s.doing = 'compacting context'; break;
+    case 'PreCompact': s.doing = 'compacting context'; s.ctx = 0; break;  // size unknown until the next turn
     case 'SessionEnd': if (live) s.ended = now(); else sessions.delete(s.id); layoutDirty = true; break;
   }
   return rec;
@@ -584,7 +588,7 @@ function visibleSessions() {
 }
 window.swarm = {
   get sessions() { return sessions; }, get opts() { return opts; }, get selected() { return selected; },
-  visibleSessions, availableAgents, stateOf, spriteFor, get sprites() { return SPR; }, statusText, title, findSelected, selectNode, renameAt, openChat, armEnd, get endCommand() { return config.endCommand; },
+  visibleSessions, availableAgents, stateOf, spriteFor, get sprites() { return SPR; }, statusText, title, findSelected, selectNode, renameAt, openChat, armEnd, get endCommand() { return config.endCommand; }, ctxLevel, CTX_COL, get config() { return config; },
   get peerLinks() { return peerLinks.filter((p) => now() - p.t < PEER_MS); },
   on(f) { mapListeners.add(f); return () => mapListeners.delete(f); },
 };
@@ -793,7 +797,7 @@ function roleCard(o, isAgent) {
   const spr = spriteHtml(o, isAgent, st);
   return `<div class="role${isAgent ? ' agent' : ''}${spr ? ' has-spr' : ''}" style="border-left-color:${c}" data-sid="${esc(o.sid || o.id)}"${isAgent ? ` data-aid="${esc(o.id)}"` : ''}>` + spr +
     `<div><span class="n">${esc(cut(name, 30))}</span> <span class="m">${esc(sub)}</span>${!isAgent && o.live?.canSend ? ' <span class="reply" title="You can reply from here (Chat tab)">↩ reply</span>' : !isAgent && o.live?.terminal === 'ssh' ? ' <span class="reply" style="opacity:.6;text-decoration:line-through" title="Runs over SSH without tmux: reply in that terminal">ssh</span>' : ''}</div>` +
-    `<div class="r">out ${kfmt(o.out)}</div>` +
+    `<div class="r">${!isAgent && o.ctx ? `<span style="color:${CTX_COL[ctxLevel(o.ctx)]}" title="Context now: every turn re-reads this much">ctx ${kfmt(o.ctx)}</span> · ` : ''}out ${kfmt(o.out)}</div>` +
     `<div class="st" style="color:${c}">${statusText(o)}</div><div class="r">${o.calls} calls${o.fails ? ` · <span class="o">${o.fails}✕</span>` : ''}</div>` +
     `<div class="d">${esc(doing || '')}</div>` +
     (!isAgent && st === 'turn' && o.live?.terminal === 'kitty' ? `<button class="open" data-open="${esc(o.id)}">Open chat ↗</button>` : '') + `</div>`;
@@ -1040,6 +1044,7 @@ function renderDetail(n) {
     const pinned = window.swarmMap?.pinned(n.id);
     const tree = (window.swarmMap?.layout?.().now || 'tree') === 'tree';
     h += `<div id="grpbar"><button id="bRename" title="Rename this chat (types /rename into it)">✎ Rename</button>` +
+      `<button id="bCompact" class="${ctxLevel(n.ctx) === 'red' ? 'arm' : ''}"${L.canSend && L.status !== 'busy' ? '' : ' disabled'} title="Types /compact: summarises the chat so each next turn re-reads less">⇣ Compact${n.ctx ? ' · ' + kfmt(n.ctx) : ''}</button>` +
       `<button id="bPin" class="${pinned ? 'on' : ''}" title="${pinned ? 'Pinned: stays where it is. Click to return it to the automatic row' : 'Keep this chat and its tools and agents where they are now'}">📌 ${pinned ? 'Pinned' : 'Pin'}</button>` +
       `<button id="bMove" title="Drag this button to move the chat with all its tools and agents">✥ Drag to move</button></div>`;
     if (!tree) h = h.replace(/<button id="bPin"[\s\S]*?Drag to move<\/button>/, '<span class="g" style="font-size:12px">Pin and move work in the Tree layout</span>');
@@ -1056,7 +1061,7 @@ function renderDetail(n) {
     h += '<div class="kv">' +
       `<div>Started</div><div>${hhmm(n.start)} (${ago(now() - n.start)} ago)</div>` +
       `<div>Last event</div><div>${hhmm(n.last)}</div>` +
-      (n.kind === 'session' ? `<div>Turns</div><div>${n.turns}</div><div>Context now</div><div>${n.ctx ? kfmt(n.ctx) + ' tokens' : '—'}</div>` : '') +
+      (n.kind === 'session' ? `<div>Turns</div><div>${n.turns}</div><div>Context now</div><div style="color:${CTX_COL[ctxLevel(n.ctx)] || 'inherit'}">${n.ctx ? kfmt(n.ctx) + ' tokens' + (ctxLevel(n.ctx) === 'red' ? ' · Compact or start a new chat' : '') : '—'}</div>` : '') +
       `<div>Output</div><div>${kfmt(n.out)} tokens</div><div>Tool calls</div><div>${n.calls}</div>` +
       `<div>Failures</div><div class="${n.fails ? 'o' : ''}">${n.fails}</div></div>`;
     const tools = Object.entries(n.tools).sort((a, b) => b[1] - a[1]).slice(0, 10);
@@ -1133,6 +1138,15 @@ function renameAt(sid, x, y) {
 }
 function wireGroupBar(n) {
   side.querySelector('#bRename').onclick = () => startRename(n);
+  const bc = side.querySelector('#bCompact');
+  if (bc) bc.onclick = async () => {
+    try {
+      const r = await api('/send/' + n.id, { method: 'POST', body: JSON.stringify({ text: '/compact' }) });
+      chatNote = r.ok ? 'Sent /compact.' : ((await r.json()).error || 'Failed.');
+    } catch { chatNote = 'Server not reachable.'; }
+    bottomTab = 'chat'; renderSide(true); renderBottom();
+    setTimeout(() => { chatNote = ''; }, 6000);
+  };
   const ren = side.querySelector('h2 .ren'); if (ren) ren.onclick = () => startRename(n);
   const bp = side.querySelector('#bPin'); if (bp) bp.onclick = () => { window.swarmMap?.pin(n.id, !window.swarmMap.pinned(n.id)); renderSide(true); };
   const mv = side.querySelector('#bMove') || {};
