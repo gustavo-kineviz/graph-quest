@@ -2,7 +2,7 @@
 
 https://github.com/user-attachments/assets/d88f8d01-7aee-460c-ab72-e3005ceec8f7
 
-See every Claude Code session and subagent on one live map, and steer them from it.
+See Claude Code sessions and subagents alongside Codex CLI sessions on one live map. Choose a CLI and model in **+ New chat**.
 
 Each session is a node in a ring with the tools it just used and the subagents it
 spawned. A comet flies on every tool call and an envelope on every prompt and reply.
@@ -21,6 +21,7 @@ library for the browser.
 |---|---|---|---|
 | Python 3.10+ | yes | yes | yes (`py`) |
 | Claude Code | yes | yes | yes |
+| Codex CLI (beta) | kitty or tmux | unavailable | unavailable |
 | Live map, activity, stats | yes | yes | yes |
 | Chat tab: read a session | yes | yes | yes |
 | Reply, queue, stop, end from the page | kitty or tmux | kitty or tmux | use WSL (Linux column) |
@@ -37,7 +38,7 @@ in the repo because it includes kineviz.gl, which has its own licence.
 ```bash
 git clone <this repo> graph-quest && cd graph-quest
 (cd viewer/map && npm install && npm run build)   # builds viewer/static/map.js
-python3 install.py          # adds the recording hook to ~/.claude/settings.json (backup made)
+python3 install.py          # Claude Code only. Adds the recording hook to ~/.claude/settings.json (backup made)
 python3 viewer/server.py    # then open http://127.0.0.1:47811/
 ```
 
@@ -49,6 +50,76 @@ and it appears on the map within a second.
 
 To reply from the page, run your sessions in **kitty** with remote control on, or
 inside **tmux** (see [Terminals](#terminals)).
+
+## Choose your AI
+
+On Linux, start the viewer with the signed-in `codex` executable on its PATH.
+For Codex alone, skip the Claude hook installer. Select **+ New chat**,
+**Codex (CLI default)** and an existing folder under your home directory.
+An optional chat name becomes the first prompt. Leave it blank to start
+without sending anything. Complete initial sign-in and project trust in the
+terminal. The viewer tracks launches it registers, using Linux process IDs
+and start times. It cannot discover arbitrary open Codex terminals.
+
+The following example replaces the model list in the configuration below.
+Use unique IDs. Replace the sample model names with ones your account supports.
+
+```json
+{
+  "host_label": "Workstation",
+  "models": [
+    {"id": "sonnet", "label": "Claude Sonnet"},
+    {"id": "codex", "engine": "codex", "label": "Codex default"},
+    {"id": "your-model-id", "engine": "codex", "label": "Codex custom"}
+  ]
+}
+```
+
+The viewer adds the reserved `codex` choice automatically when it detects
+the CLI on Linux. Other Codex IDs go to `--model`. Entries without an engine
+use Claude Code. The host label identifies the viewer running the session.
+
+### Codex behavior and privacy
+
+* With silent hooks the viewer tries local Codex metadata under `CODEX_HOME`
+  (default `~/.codex`). It uses the current SQLite history schema, session
+  index and recent token counts for status, titles and context. Version
+  changes, missing data or ambiguous matches can leave fields unavailable.
+  A working status animates the sprite in every layout, including Radial.
+* For optional event tracking, configure trusted Codex hooks to run
+  `python3 /absolute/path/to/viewer/codex_sessions.py` on SessionStart,
+  UserPromptSubmit, PreToolUse, PermissionRequest, Stop and SessionEnd.
+  The launcher supplies `GRAPH_QUEST_PID`. The event log contains metadata
+  such as working directory, event and tool name. Chat reads visible messages
+  on demand. Keep viewer access limited to people you trust with those chats.
+* The optional `codex_history_cwd` setting exposes saved user threads from
+  one exact folder to viewer clients, including earlier messages and progress.
+  Leave it unset for launch-only mode. Resume and focus require kitty.
+  Text replies and one-time command decisions depend on the terminal showing
+  a recognized prompt. Handle other requests in the CLI. Claude queue,
+  attachment and stop controls do not apply to Codex.
+* **Continue in fresh chat** opens an editable draft from up to four recent
+  messages. Review it before sending. **Archive here** hides a chat in this
+  browser. **Close without log** exits a live session or hides a saved one
+  across clients. It leaves Codex history intact. With project history and
+  `codex_log_dir` configured, a connected session can also write a Markdown
+  summary. The viewer checks for a matching receipt and final reply before closing.
+
+### Add a provider
+
+For an Anthropic-compatible API, use Claude Code with kitty. Add a model
+with `"provider": "openrouter"` and its endpoint model ID. Set
+`OPENROUTER_API_KEY` in the viewer environment. For another endpoint, add
+a named entry to `providers` with `base_url`, `label` and `key` (the name of
+an environment variable). Reference that name from the model's `provider`.
+Keep credentials outside the JSON. The endpoint receives your requests
+and may bill separately. Compatibility depends on the provider.
+
+A new CLI needs code for launch, inventory, chat and supported actions
+in `viewer/server.py`, plus UI capability checks. Follow the Codex modules
+and add synthetic fixtures. Run `python3 -m unittest discover`,
+`node test_polling.cjs` and `node test_mobile.cjs` from `viewer/` on Linux
+with Chrome installed. Rebuild the map after JSX changes.
 
 ## What you can do
 

@@ -45,6 +45,13 @@ def mask(s: str, n: int = 90) -> str:
     return s[:n]
 
 
+def bash_dir(cmd: str) -> str:
+    """Where a shell command works: its leading `cd`, else the first home path in it. A path only."""
+    m = re.match(r"""\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)""", cmd or "") or \
+        re.search(r"""(?:^|[\s="'(])((?:~|/home/[^/\s]+|/Users/[^/\s]+)/[^\s;&|)"'<>]+)""", cmd or "")
+    return mask(m.group(1).strip("\"'").rstrip("\\"), 160) if m else ""
+
+
 def target(tool: str, ti: dict) -> str:
     """The one thing a human needs to see about a tool call."""
     if not isinstance(ti, dict):
@@ -122,6 +129,8 @@ def build(d: dict) -> dict:
         tool = d.get("tool_name", "")
         rec["tool"] = tool
         rec["target"] = target(tool, d.get("tool_input") or {})
+        if tool == "Bash" and (where := bash_dir((d.get("tool_input") or {}).get("command", ""))):
+            rec["dir"] = where   # the folder a shell call works in, so the map can tell projects apart
         if ev == "PostToolUseFailure":
             rec["error"] = mask(str(d.get("error", "")), 160)
     elif ev in ("TaskCreated", "TaskCompleted"):
