@@ -53,8 +53,6 @@
   #newpop .row { display: flex; gap: 8px; justify-content: flex-end; }
   #newnote { font-size: 12px; min-height: 1em; color: var(--sub); }
   #grpbar { display: flex; gap: 8px; align-items: center; margin: -4px 0 10px; }
-  #bMove { cursor: grab; touch-action: none; user-select: none; }
-  #bMove.drag { cursor: grabbing; background: rgba(74,54,236,.28); border-color: var(--brand); }
   #renameIn { font-size: 16px; font-weight: 650; width: 100%; box-sizing: border-box; }
   h2 .ren { cursor: text; }
   #mapRename { position: fixed; z-index: 30; width: 260px; transform: translate(-50%, 8px); font: inherit; font-size: 15px; font-weight: 650;
@@ -149,7 +147,7 @@
   .msg blockquote { margin: 4px 0; padding-left: 8px; border-left: 2px solid var(--brand); color: var(--sub); }
   .msg .who { font-size: 11px; color: var(--sub); margin-bottom: 2px; font-weight: 600; }
   .msg.you { background: rgba(74,54,236,.18); border: 1px solid rgba(74,54,236,.45); margin-left: 24px; }
-  .msg.claude { background: var(--panel2); border: 1px solid var(--line); margin-right: 12px; }
+  .msg.codex, .msg.claude { background: var(--panel2); border: 1px solid var(--line); margin-right: 12px; }
   .pending { border: 1px solid var(--turn); border-radius: 8px; padding: 8px 10px; margin: 6px 0 8px; font-size: 12.5px; }
   .role .open { grid-column: 1 / 3; justify-self: start; margin-top: 4px; font-size: 12px; padding: 2px 9px; border-color: var(--turn); }
   button:disabled { opacity: .45; cursor: default; }
@@ -163,33 +161,124 @@
   .rec i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #FF4D4D; margin-right: 7px; vertical-align: 1px; animation: recblink 1.4s infinite; }
   @keyframes recblink { 50% { opacity: .25; } }
 
-  /* Phone: one column, page scrolls, star map hidden (the session list is the useful part) */
+  #chatpane.codex #bAttach { display: none; }
+  #composer #bSend:disabled { opacity: .5; cursor: default; }
+  .phone { display: none; }
   @media (max-width: 760px) {
-    html, body { overflow: auto; height: auto; font-size: 14px; }
-    #app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 10px; padding: 10px 10px 16px; }
-    header { grid-column: 1; flex-wrap: wrap; gap: 8px 14px; }
-    header h1 { font-size: 20px; width: 100%; }
-    header .stats { gap: 12px; flex-wrap: wrap; }
-    header .live { margin-left: 0; }
-    #mapcard { display: none; }
-    #side { grid-column: 1; overflow: visible; }
-    #bottom { grid-column: 1; height: 65vh; }
-    #bgrip, #bSide { display: none; }
-    #app.chatmode > header { order: -2; }
-    #app.chatmode > #bottom { order: -1; height: 82vh; height: 82dvh; }
-    #chatpane { padding: 4px 8px 8px; }
-    #chatlog .msg.you { margin-left: 10px; }
-    #reply { font-size: 16px; }  /* no iOS/Android zoom on focus */
-    .xtab { grid-column: 1; grid-row: auto; }
-    .hl { grid-template-columns: minmax(0, 1fr); height: auto; }
-    .hl-map { height: 55vh; }
-    .role .d { white-space: normal; }
-    .role .open { padding: 6px 14px; font-size: 14px; }
+    :root {
+      --bg: #101114; --panel: #191b20; --panel2: #24262e; --line: #30323c;
+      --text: #f1f3f5; --sub: #adb3c0; --dim: #939bab; --accent: #b6aaff;
+      --turn: #ffbe64; --work: #50d8ae;
+    }
+    body { font-size: 15px; }
+    button, select, input { min-height: 48px; }
+    #app {
+      display: flex; flex-direction: column; gap: 0; padding: 0;
+      height: var(--phone-height, 100dvh); position: fixed; inset: var(--phone-top, 0) 0 auto;
+    }
+    #app > header { order: -1; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+    header h1 { font-size: 20px; letter-spacing: -.03em; }
+    header .live { margin-left: auto; font-size: 12px; }
+    #hstats, #app header #views,
+    #app:not([data-page="extra"]) > .xtab, #app:not([data-page="map"]) > #mapcard,
+    #app:not([data-page="details"]) > #side,
+    #app:not([data-page="activity"],[data-page="chat"]) > #bottom,
+    #app:is([data-page="chat"],[data-page="details"]) > :is(header,#phoneNav),
+    #app[data-page="chat"] #btabs, #bgrip, #bSide, #legend, #mapsum, #tools #bNew { display: none !important; }
+    #app > .card, #app > .xtab, #inbox {
+      flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0;
+    }
+    #app > .xtab, #inbox { overflow: auto; overscroll-behavior: contain; }
+    #app[data-page="details"] > #side { display: block; }
+    #app[data-page="agents"] #inbox { display: block; padding: 0 14px 96px; }
+    #app[data-page="agents"] #phoneNew {
+      display: block; position: absolute; bottom: calc(84px + env(safe-area-inset-bottom)); right: 16px;
+      border: none; background: var(--accent); color: #201843; border-radius: 18px;
+      font-weight: 700; padding: 0 18px; box-shadow: 0 5px 20px #0008;
+    }
+    #mapwrap { touch-action: none; }
+    #newnote { overflow-wrap: anywhere; }
+    #phoneSheet #newpop { border-radius: 20px 20px 0 0; }
+    #phoneSheet #newpop::before { content: 'New chat'; font-size: 20px; font-weight: 650; }
+    #grpbar, #detail .top { flex-wrap: wrap; }
+    #detail .close { display: none; }
+    #detail h2 { overflow-wrap: anywhere; }
+    #phoneNav { order: 10; margin-top: auto; flex-shrink: 0;
+      display: flex; border-top: 1px solid var(--line); background: var(--panel);
+      padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
+    }
+    #phoneNav button {
+      flex: 1; border: none; background: transparent; color: var(--sub);
+      font-size: 12px; font-weight: 600; border-radius: 12px;
+    }
+    #phoneNav svg { display: block; margin: 0 auto 3px; }
+    #phoneNav [aria-current="page"] { color: var(--accent); background: #a08cff18; }
+    #inbox h2, #inbox summary { color: var(--sub); margin: 18px 2px 8px; font-size: 14px; font-weight: 600; }
+    #inbox summary { cursor: pointer; line-height: 48px; margin-top: 6px; }
+    #inbox .attention h2 { color: var(--turn); }
+    #inbox .running h2 { color: var(--work); }
+    .sessionRow {
+      width: 100%; text-align: left; padding: 13px 12px; margin-bottom: 6px; background: var(--panel);
+      display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center;
+      gap: 10px; border: none; border-radius: 14px; touch-action: manipulation;
+    }
+    .sessionRow:active, #phoneNav button:active { background: #39354e; }
+    .sessionRow strong, .sessionRow small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sessionRow strong { font-size: 16px; font-weight: 600; }
+    .sessionRow small { color: var(--sub); margin-top: 3px; font-size: 13px; }
+    .sessionRow .avatar { display: grid; place-items: center; background: #2e2944; color: var(--accent); height: 38px; border-radius: 12px; }
+    .sessionRow .spr { grid-row: auto; }
+    .sessionRow .time { color: var(--sub); font-size: 12px; }
+    #app:is([data-page="chat"],[data-page="details"]) #phoneTitle {
+      display: flex; align-items: center; padding: 4px 8px; gap: 8px; border-bottom: 1px solid var(--line);
+    }
+    #phoneTitle button { min-width: 48px; border: 0; background: transparent; color: var(--accent); }
+    #phoneBack { font-size: 24px; }
+    #phoneTitle > div { min-width: 0; flex: 1; }
+    #phoneTitle small { color: var(--sub); font-size: 12px; }
+    #phoneTitle strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #app.chatmode > #bottom { order: 0; }
+    #chatpane { padding: 0 10px max(8px,env(safe-area-inset-bottom)); background: var(--bg); }
+    #chatlog { padding: 4px 0; }
+    #chatlog .msg { font-size: 16px; line-height: 1.5; padding: 10px 12px; border-radius: 14px; margin: 10px 0; }
+    #chatlog .msg.you { margin-left: 10%; background: #322c53; }
+    #chatlog .msg :is(code,pre) { font-size: 13px; }
+    #composer { gap: 5px; }
+    #composer #bSend, #phoneSheet #newGo { background: var(--accent); color: #201843; font-weight: 650; border: 0; }
+    #composer button { padding: 0 9px; min-width: 48px; border-radius: 12px; }
+    #reply { min-width: 0; font-size: 16px; border-radius: 12px; resize: none; }
+    #chatpane:not(.codex) #composer:has(#bSend:disabled), #chatnote:empty { display: none; }
+    #chatpane #chatpending { max-height: 50dvh; }
+    #chatpending, #chatnote { max-height: 24dvh; overflow: auto; overflow-wrap: anywhere; }
+    #chatnote { padding: 5px; color: var(--sub); font-size: 13px; }
+    #chatnew { min-height: 40px; }
+    #maphead { padding: 4px; }
+    #maphead .t { display: none; }
+    #tools { margin: 0; overflow-x: auto; white-space: nowrap; }
+    #tools > * { flex-shrink: 0; }
+    #phoneMenu {
+      position: fixed; inset: auto 10px calc(74px + env(safe-area-inset-bottom)) auto;
+      margin: 0; padding: 6px; width: min(260px, 86vw); max-height: 70dvh; overflow: auto;
+      background: var(--panel); color: var(--text); border: 1px solid var(--line);
+      border-radius: 18px; box-shadow: 0 10px 40px #0008;
+    }
+    #phoneMenu::backdrop { background: #0004; }
+    #phoneMenu button { display: block; width: 100%; text-align: left; padding: 0 15px;
+      background: transparent; border: none; border-radius: 12px; }
+    #phoneMenu button:active, #phoneMenu button.on { background: #a08cff18; color: var(--accent); }
+    #app[data-page="extra"] header h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #phoneSheet { background: var(--panel); color: var(--text); border: none; border-radius: 20px 20px 0 0;
+      padding: 0; margin: auto auto 0; width: 100%; max-width: 100%; max-height: 90dvh; }
+    #phoneSheet::backdrop { background: #0009; }
+    #phoneSheet #newpop { display: flex; position: static; width: 100%; padding: 20px 16px max(20px,env(safe-area-inset-bottom)); gap: 14px; }
+    #phoneSheet #newpop :is(input,select) { width: 100%; font-size: 16px; }
+    #phoneSheet button { flex: 1; }
     #list { padding: 4px 8px; }
     #list .ev { grid-template-columns: 52px minmax(0, 1fr); }
     #list .ev > :nth-child(3) { grid-column: 2; }
     .kv { grid-template-columns: 100px minmax(0, 1fr); }
-    .msg.you { margin-left: 10px; } .msg.claude { margin-right: 0; }
+    .hl { grid-template-columns: minmax(0, 1fr); height: auto; }
+    .hl-map { height: 55vh; }
   }
 </style>
 </head>
@@ -233,7 +322,16 @@
   });
 })();
 </script>
-<div id="app">
+<div id="app" data-page="agents">
+  <div class="phone" id="phoneTitle">
+    <button id="phoneBack" aria-label="Back">←</button><div><strong></strong><small></small></div>
+    <button id="phoneInfo">Details</button>
+  </div>
+  <main class="phone" id="inbox" aria-label="Sessions"></main>
+  <button class="phone" id="phoneNew">＋ New chat</button>
+  <dialog id="phoneMenu" aria-label="More options"></dialog>
+  <dialog id="phoneSheet" aria-label="New chat"></dialog>
+
   <header>
     <h1>Graph Quest</h1>
     <nav id="views" style="display:none"><button data-v="agents" class="on">Agents</button></nav>
@@ -251,14 +349,14 @@
         <button id="bShuffle" title="Give everyone a different character from the same pack">Shuffle</button>
         <button id="bAvail" title="Agents defined in .claude/agents but not running">Available agents</button>
         <button id="bIdle" class="on" title="Show sessions idle over 10 min">Idle sessions</button>
-        <button id="bNew" class="on" title="Open a new Claude Code chat in a terminal">+ New chat</button>
+        <button id="archives" hidden>Archived</button><button id="bNew" class="on" title="Open a Claude or Codex session in a terminal">+ New chat</button>
         <button id="bSide" class="on" title="Show or hide the right panel (P)">Panel</button>
       </div>
       <div id="newpop">
         <label>Model<select id="newModel"></select></label>
         <label>Folder<input id="newCwd" list="newCwds" spellcheck="false"></label>
         <datalist id="newCwds"></datalist>
-        <label>Name (optional)<input id="newName" spellcheck="false" placeholder="shows on the map"></label>
+        <label>Name (optional)<input id="newName" spellcheck="false" placeholder="also sent as the first message"></label>
         <div id="newnote"></div>
         <div class="row"><button id="newCancel">Cancel</button><button id="newGo" class="on">Start</button></div>
       </div>
@@ -269,6 +367,7 @@
       <span><i style="border-color:var(--turn)"></i>Your turn</span>
       <span><i style="border-color:var(--idle)"></i>Idle</span>
       <span><i style="border-color:var(--fail)"></i>Tool failed</span>
+      <span><i style="border-color:#7FA7B8"></i>Background task</span>
       <span><i style="border-color:var(--dim);border-style:dashed"></i>Available</span>
       <span>✉ prompt / reply</span><span>☄ tool call</span><span>⇢ session to session</span>
       <span style="margin-left:auto;color:var(--dim)">rendered with kineviz.gl · drag to pan · wheel to zoom · click for details</span>
@@ -295,13 +394,20 @@
       <div id="composer">
         <button id="bAttach" title="Attach files or images (or drop / paste them here)">📎</button>
         <input type="file" id="fileIn" multiple hidden>
-        <textarea id="reply" rows="2" placeholder="Reply · Enter sends · drop or paste files"></textarea>
+        <textarea id="reply" aria-label="Message" rows="2" placeholder="Reply · Enter sends · drop or paste files"></textarea>
         <button id="bStop" style="display:none;border-color:var(--fail)" title="Press Esc in the session: stops what it is doing now">Stop</button>
         <button id="bSend" class="on">Send</button>
       </div>
-      <div id="chatnote" class="g"></div>
+      <button id="codexAction" style="align-self:flex-start;margin-top:6px;border-color:var(--turn)" hidden></button>
+      <div id="chatnote" role="status" class="g"></div>
     </div>
   </section>
+  <nav class="phone" id="phoneNav" aria-label="Main">
+    <button data-page="agents">Agents</button>
+    <button data-page="activity">Activity</button>
+    <button data-page="map">Map</button>
+    <button data-page="more" aria-haspopup="dialog" aria-controls="phoneMenu">More</button>
+  </nav>
 </div>
 
 <script>
@@ -312,7 +418,7 @@
 // ring while running, glowing edge with travelling dots, ping per tool call).
 // Numbers (context, tokens, calls) are text, never size.
 // ---------------------------------------------------------------------------
-const COL = { work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26', idle: '#85878F' };
+const COL = { work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26', idle: '#85878F', bg: '#7FA7B8' };
 const TURN_MS = 10 * 60e3, DROP_SESSION_MS = 6 * 3600e3, STUCK_MS = 30 * 60e3;
 const DROP_AGENT_MS = 15 * 60e3, DONE_AGENT_MS = 30e3, ENDED_MS = 4e3, FAIL_MS = 5e3;
 const PEER_MS = 15 * 60e3;
@@ -382,7 +488,7 @@ function apply0(line, live) {
   }
   s.last = t;
   const rec = { t, ev: e.event, tool: e.tool, target: clean(e.target), err: clean(e.error), out: e.out, ctx: e.ctx,
-                chars: e.chars, type: e.agent_type, sid: s.id, aid: e.agent_id };
+                chars: e.chars, type: e.agent_type, sid: s.id, aid: e.agent_id, dir: clean(e.dir) };
   timeline.push(rec);
   rec.live = live;
   if (timeline.length > MAX_TIMELINE) timeline.splice(0, timeline.length - MAX_TIMELINE);
@@ -462,8 +568,13 @@ let endArm = null;                 // session id whose End button is waiting for
 fetch('/config').then((r) => r.json()).then((j) => {
   config = j;
   const sel = document.getElementById('newModel');
-  sel.innerHTML = (j.models || []).map((m) => `<option value="${esc(m.id)}">${esc(m.label || m.id)}</option>`).join('');
+  // Grouped by who pays: your Claude plan first, then each provider (config "provider" on a model).
+  const via = [...new Set((j.models || []).map((m) => m.via || ''))];
+  const opt = (m) => `<option value="${esc(m.id)}">${esc(m.label || m.id)}</option>`;
+  sel.innerHTML = via.length < 2 ? (j.models || []).map(opt).join('')
+    : via.map((v) => `<optgroup label="${esc(v || 'Claude plan')}">${j.models.filter((m) => (m.via || '') === v).map(opt).join('')}</optgroup>`).join('');
   sel.value = localStorage.getItem('swarmNewModel') || sel.options[0]?.value || '';
+  if (!sel.value) sel.selectedIndex = 0;
   if (j.agentSprites) Object.assign(NPC_BY_TYPE, j.agentSprites);
   const nav = document.getElementById('views'), app = document.getElementById('app');
   for (const t of j.tabs || []) {
@@ -471,16 +582,67 @@ fetch('/config').then((r) => r.json()).then((j) => {
     const d = document.createElement('div'); d.id = t.id; d.className = 'xtab'; d.style.display = 'none'; app.appendChild(d);
     b.onclick = () => showView(t.id);
   }
-  if ((j.tabs || []).length) nav.style.display = 'flex';
-  const h = location.hash.slice(1); if ((j.tabs || []).some((t) => t.id === h)) showView(h);
+  document.querySelector('#phoneNav [data-page=more]').hidden = !j.tabs?.length;
+  if (j.tabs?.length) nav.style.display = 'flex';
+  const h = location.hash.slice(1); if ((j.tabs || []).some((t) => t.id === h)) { phoneHome = 'extra'; showView(h); syncPhone(); }
 }).catch(() => {});
 let recs = [];                     // side-panel cards from add-ons (GET /cards): {title, tag, since, detail}
-async function pollLive() {
-  const before = JSON.stringify(recs);
-  try { const r = await fetch('/cards'); recs = r.ok ? await r.json() : []; } catch { recs = []; }
-  if (JSON.stringify(recs) !== before) renderSide();
+let streamReady = false, lastSync = 0, syncError = 'connecting', polling, cardsBusy = false;
+function paintSync() {
+  const badge = document.getElementById('live');
+  const message = streamReady ? syncError : 'reconnecting';
+  badge.className = message ? 'live off' : 'live';
+  badge.querySelector('span').textContent = (message || 'Live') + (lastSync ? ' · ' + hhmm(lastSync) : '');
+}
+async function pollCards() {
+  if (cardsBusy) return;
+  cardsBusy = true;
   try {
-    live = await (await fetch('/sessions')).json();
+    const r = await fetch('/cards', { signal: AbortSignal.timeout(6000) });
+    const next = r.ok && await r.json();
+    if (Array.isArray(next) && JSON.stringify(recs) !== JSON.stringify(next)) {
+      recs = next; renderSide();
+    }
+  } catch { /* Retain the last good cards. */ }
+  finally { cardsBusy = false; }
+}
+function pollLive() {
+  pollCards();
+  if (!polling) polling = refreshSessions().finally(() => { polling = null; });
+  return polling;
+}
+async function refreshSessions() {
+  try {
+    const opts = { signal: AbortSignal.timeout(6000), cache: 'no-store' };
+    const r = await fetch('/inventory', opts);
+    const legacy = r.status === 404;
+    const response = legacy ? await fetch('/sessions', opts) : r;
+    if (!response.ok) throw Error('sessions offline');
+    const data = await response.json();
+    const rows = legacy ? data : data.sessions, failed = legacy ? [] : data.failed;
+    if (!Array.isArray(failed) || !rows || typeof rows !== 'object' || Array.isArray(rows)
+        || Object.values(rows).some(x => !x || typeof x.sessionId !== 'string')) throw Error('invalid snapshot');
+    for (const [id, old] of Object.entries(live || {})) {
+      if (failed.includes(old.engine)) rows[id] = { ...old, stale: true, canSend: false };
+    }
+    // The first Codex hook replaces the random launcher ID with a thread ID.
+    // Keep the user's selection and draft only for the exact same running launch.
+    for (const [id, old] of Object.entries(live || {})) {
+      if (old.engine !== 'codex' || rows[id]) continue;
+      const next = Object.values(rows).find(r => r.engine === 'codex' &&
+        (old.terminal === 'history' ? r.historyKey === id :
+          old.pid && old.startedAt && r.pid === old.pid && r.startedAt === old.startedAt));
+      if (!next) continue;
+      if (selected?.kind === 'session' && selected.sid === id) selected.sid = next.sessionId;
+      if (drafts.has(id) && !drafts.has(next.sessionId) && !sending.has(id)) {
+        drafts.set(next.sessionId, drafts.get(id));
+        drafts.delete(id);
+      }
+    }
+    live = rows;
+    archives.hidden = !Object.keys(rows).some(id => rows[id].closed || hiddenChats.has(id));
+    syncError = failed.length ? 'Stale · ' + failed.join(', ') : '';
+    if (!syncError) lastSync = now();
     // A running session nobody is attached to (`claude --bg`, window closed) has no window: off the map.
     for (const [id, L] of Object.entries(live)) if (L.detached) delete live[id];
     // Claude Code's session files are the source of truth for what is running. A live session missing
@@ -499,16 +661,36 @@ async function pollLive() {
       if (s.ended) s.ended = 0;  // that SessionEnd was another window of the same chat (/resume)
       s.last = Math.max(s.last, now() - DROP_SESSION_MS / 2);  // never ages out while it runs
       s.live = L;
+      if (L.engine === 'codex') {
+        s.ctx = L.ctx || 0;
+        if (L.turns != null) s.turns = L.turns;
+        if (L.status !== 'busy') s.doing = '';
+        if (L.status === 'busy') { s.last = now(); s.doing ||= 'Working'; }
+      }
+      if (L.model) s.model = L.model;
+      if (L.status === 'waiting') s.state = 'turn';
       if (L.status === 'waiting' || L.status === 'idle') { if (s.state === 'work') { s.state = 'turn'; s.since = now(); } }
       else if (L.status === 'busy' && s.state !== 'work') { s.state = 'work'; s.since = now(); }
     }
-  } catch { /* server restarting */ }
+  } catch { syncError = 'Stale'; }
+  paintSync();
 }
 const peerName = (id) => { const s = sessions.get(id); return s ? cut(title(s), 40) : (live?.[id]?.name ? clean(live[id].name) : id); };
 const needsYou = (s) => s.kind === 'session' && s.live?.status === 'waiting';
 
 // Names given from this page. Kept while the terminal's own name is still the one it had then
 // (so a /rename typed in the terminal later wins).
+let showArchived = false;
+const archives = document.getElementById('archives');
+archives.onclick = () => { showArchived = !showArchived; layoutDirty = true; archives.textContent = showArchived ? 'Hide archived' : 'Archived'; };
+const hiddenChats = new Set(JSON.parse(localStorage.getItem('gqArchived') || '[]'));
+function archiveHere(id) {
+  if (hiddenChats.has(id)) hiddenChats.delete(id); else hiddenChats.add(id);
+  localStorage.setItem('gqArchived', JSON.stringify([...hiddenChats]));
+  layoutDirty = true;
+  selectNode(null);
+  renderInbox();
+}
 const localNames = JSON.parse(localStorage.getItem('swarmNames') || '{}');
 function title(s) {
   const ln = localNames[s.id];
@@ -534,15 +716,26 @@ function availableAgents() {
 
 const stateOf = (o) => {
   if (o.kind === 'agent') return o.failAt && now() - o.failAt < FAIL_MS ? 'fail' : o.done ? 'idle' : 'work';
+  if (o.live?.engine === 'codex' && o.live.status === 'busy') return 'work';
   if (o.failAt && now() - o.failAt < FAIL_MS) return 'fail';
   if (needsYou(o)) return 'turn';
+  // Turn over but a background command (run_in_background, a Monitor loop) still runs: Claude Code
+  // marks it "shell". Nothing to do for you yet, so it is not "your turn".
+  if (o.kind === 'session' && o.live?.status === 'shell' && o.state !== 'work') return 'bg';
   return o.state;
 };
+const activityLabel = key => ({approval:'Needs approval',inactive:'No recent activity',usage:'Usage limit',failed:'Turn failed',interrupted:'Interrupted'})[key] || 'Check terminal';
+const contextLabel = l => [l?.host, l?.percent != null ? l.percent + '% used' : ''].filter(Boolean).join(' · ');
 const statusText = (o) => {
+  if (o.live?.stale) return 'stale';
+  if (o.live?.attention) return activityLabel(o.live.attention);
+  if (o.live?.terminal === 'history') return o.live.status === 'busy' ? 'Working' : 'Saved chat';
+  if (o.live?.status === 'unknown') return 'Status unknown';
+  if (o.live?.engine === 'codex' && o.live.status === 'idle') return 'Ready';
   const st = stateOf(o);
   if (o.kind === 'agent') return o.done ? 'Done' : st === 'fail' ? 'Tool failed' : 'Running';
   if (needsYou(o)) return 'Needs you';
-  return { work: 'Working', turn: 'Your turn', idle: 'Idle', fail: 'Tool failed' }[st];
+  return { work: 'Working', turn: 'Your turn', idle: 'Idle', fail: 'Tool failed', bg: 'Background task' }[st];
 };
 const colourOf = (o) => COL[stateOf(o)] || COL.idle;
 
@@ -583,12 +776,75 @@ function findSelected() {
 }
 function visibleSessions() {
   return [...sessions.values()]
-    .filter((s) => opts.idle || s.state !== 'idle' || (selected && selected.sid === s.id))
+    .filter(s => (!hiddenChats.has(s.id) && !s.live?.closed) || showArchived || needsYou(s)).filter((s) => opts.idle || s.state !== 'idle' || (selected && selected.sid === s.id))
     .sort((a, b) => a.start - b.start);
 }
+// ------------------------------- where each session works -----------------
+// From the last 30 min of paths it touched (Edit/Write weigh 3, Read and `cd` 1), else its cwd:
+// project = first folder under a root (~/Projects/X, ~/Documents/X); place = up to
+// two folders deeper. Sessions sharing a place are "working together" and get a line on the map.
+const PLACE_MS = 30 * 60e3, ROOTS = ['Projects', 'Documents', '.claude/projects', '.local/share', '.config'];
+const placeCache = { t: 0, by: new Map(), links: [] };
+function pathPlace(path, home) {
+  if (!path || !home) return null;
+  path = path.replace(/^~(?=\/|$)/, home).replace(/\/+$/, '');
+  if (path !== home && !path.startsWith(home + '/')) return path.startsWith('/tmp') ? null : { project: path.split('/')[1] || '/', place: path.split('/').slice(1, 3).join('/') };
+  let rest = path.slice(home.length + 1).split('/').filter(Boolean);
+  if (/\.[A-Za-z0-9]{1,6}$/.test(rest[rest.length - 1] || '')) rest = rest.slice(0, -1);   // a file: use its folder
+  if (!rest.length) return { project: '~', place: '~' };
+  const root = ROOTS.find((r) => rest.join('/').startsWith(r + '/'));
+  if (root === '.claude/projects') return { project: 'claude memory', place: 'claude memory' };
+  const tail = root ? rest.slice(root.split('/').length) : rest;
+  if (!tail.length) return { project: '~/' + rest.join('/'), place: '~/' + rest.join('/') };
+  return { project: tail[0], place: tail.slice(0, 3).join('/') };
+}
+function pathsOf(e) {
+  const t = e.target || '';
+  if (/^(Edit|Write|MultiEdit|NotebookEdit|Read)$/.test(e.tool)) return t.startsWith('/') || t.startsWith('~') ? [[t, e.tool === 'Read' ? 1 : 3]] : [];
+  if (e.tool === 'Bash') {
+    if (e.dir) return [[e.dir, 1]];
+    const m = t.match(/^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)/); return m ? [[m[1].replace(/^["']|["']$/g, ''), 1]] : [];
+  }
+  return [];
+}
+function computePlaces() {
+  const by = new Map(), t0 = now() - PLACE_MS;
+  for (const s of sessions.values()) {
+    const home = (s.cwd || '').match(/^\/(?:home|Users)\/[^/]+/)?.[0];
+    const score = new Map();
+    for (const e of [...s.events, ...[...s.agents.values()].flatMap((a) => a.events)]) {
+      if (e.ev !== 'PreToolUse' || e.t < t0) continue;
+      for (const [path, w] of pathsOf(e)) {
+        const pl = pathPlace(path, home);
+        if (!pl) continue;
+        const c = score.get(pl.place) || { ...pl, w: 0 };
+        c.w += w; score.set(pl.place, c);
+      }
+    }
+    const places = [...score.values()].sort((a, b) => b.w - a.w);
+    const projW = new Map();
+    for (const p of places) projW.set(p.project, (projW.get(p.project) || 0) + p.w);
+    const project = [...projW.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || pathPlace(s.cwd, home)?.project || '';
+    const main = places.find((p) => p.project === project);
+    by.set(s.id, { project, place: main?.place || project, places: places.map((p) => p.place), fromCwd: !places.length });
+  }
+  // Same place, or one place inside the other (project/scripts and project/scripts/x), never a bare project.
+  const near = (a, b) => a === b || (a.includes('/') && b.startsWith(a + '/')) || (b.includes('/') && a.startsWith(b + '/'));
+  const links = [], ids = [...by.keys()];
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+    const A = by.get(ids[i]), B = by.get(ids[j]);
+    const hit = A.places.find((a) => B.places.some((b) => near(a, b)));
+    if (hit) links.push({ a: ids[i], b: ids[j], place: hit });
+  }
+  placeCache.t = now(); placeCache.by = by; placeCache.links = links;
+}
+const freshPlaces = () => { if (now() - placeCache.t > 2000) computePlaces(); return placeCache; };
+const placeOf = (sid) => freshPlaces().by.get(sid) || null;
+const sharedLinks = () => freshPlaces().links;
 window.swarm = {
   get sessions() { return sessions; }, get opts() { return opts; }, get selected() { return selected; },
   visibleSessions, availableAgents, stateOf, spriteFor, get sprites() { return SPR; }, statusText, title, findSelected, selectNode, renameAt, openChat, armEnd, get endCommand() { return config.endCommand; }, ctxLevel, CTX_COL, get config() { return config; },
+  placeOf, sharedLinks,
   get peerLinks() { return peerLinks.filter((p) => now() - p.t < PEER_MS); },
   on(f) { mapListeners.add(f); return () => mapListeners.delete(f); },
 };
@@ -616,6 +872,7 @@ const fitNow = () => { userCam = false; window.swarmMap?.fit(); };
 for (const ev of ['pointerdown', 'wheel']) document.getElementById('mapwrap').addEventListener(ev, () => { userCam = true; }, { passive: true });
 
 addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') selectNode(null);
   if (e.target.closest?.('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') fitNow();
@@ -686,7 +943,7 @@ toggle('bAvail', 'avail'); toggle('bIdle', 'idle');
 // ------------------------------- panels -----------------------------------
 function renderHeader() {
   const list = [...sessions.values()];
-  const working = list.filter((s) => stateOf(s) === 'work').length, turn = list.filter((s) => s.state === 'turn').length;
+  const working = list.filter((s) => stateOf(s) === 'work').length, turn = list.filter((s) => stateOf(s) === 'turn').length;
   const agents = list.reduce((a, s) => a + [...s.agents.values()].filter((x) => !x.done).length, 0);
   const out = list.reduce((a, s) => a + s.out + [...s.agents.values()].reduce((b, x) => b + x.out, 0), 0);
   const calls = list.reduce((a, s) => a + s.calls, 0);
@@ -701,18 +958,26 @@ function renderHeader() {
 
 const side = document.getElementById('side');
 let sideBusy = false;               // renaming or moving: the 1 s refresh would destroy the input / handle
-function renderSide(force) {
-  if (!force && side.matches(':hover') && !selected) return;  // don't jump under the mouse
-  if (!force && sideBusy) return;
-  const n = findSelected();
-  if (n) return renderDetail(n);
-  const list = [...sessions.values()].sort((a, b) => b.last - a.last);
+function recordingCards() {
   let h = '';
   for (const r of recs) {
     h += `<div class="rec"><div><i></i><span class="n">${esc(r.title || '')}</span> <span class="m">${esc(r.tag || '')}</span></div>` +
       `<div class="r">${r.since ? esc(ago(now() - r.since * 1000)) : ''}</div>` +
       `<div class="d">${esc(r.detail || '')}</div></div>`;
   }
+  return h;
+}
+function renderSide(force) {
+  if (phone.matches) {
+    syncPhone();
+    if (app.dataset.page !== 'details' || (!force && side.matches(':active'))) return;
+  }
+  if (!phone.matches && !force && matchMedia('(hover:hover)').matches && side.matches(':hover') && !selected) return;  // don't jump under the mouse
+  if (!force && sideBusy) return;
+  const n = findSelected();
+  if (n) return renderDetail(n);
+  const list = [...sessions.values()].sort((a, b) => b.last - a.last);
+  let h = recordingCards();
   for (const s of list) {
     h += roleCard(s, false);
     for (const a of [...s.agents.values()].sort((x, y) => x.start - y.start)) h += roleCard(a, true);
@@ -744,10 +1009,11 @@ let SPR = {};
 // or all bundled packs mixed. The pick and the Shuffle seed are kept in this browser.
 let PACK = '', SHUF = +(localStorage.getItem('swarmShuffle') || 0);
 function loadPack(id) {
+  const changed = localStorage.getItem('swarmPack') !== id;   // same pack on reload: keep everyone's character
   PACK = id; localStorage.setItem('swarmPack', id);
   fetch(`/sprites/${encodeURIComponent(id)}/manifest.json`).then((r) => (r.ok ? r.json() : {})).then((j) => {
     for (const [n, e] of Object.entries(j)) if (e && !e.url) e.url = `/sprites/${encodeURIComponent(id)}/${encodeURIComponent(n)}.png`;
-    SPR = j; for (const k of Object.keys(sprSeat)) delete sprSeat[k]; renderSide(true);
+    SPR = j; if (changed) { for (const k of Object.keys(sprSeat)) delete sprSeat[k]; saveSeats(); } renderSide(true);
   }).catch(() => {});
 }
 fetch('/sprites/packs.json').then((r) => (r.ok ? r.json() : { packs: [] })).then(({ packs, default: def }) => {
@@ -760,7 +1026,7 @@ fetch('/sprites/packs.json').then((r) => (r.ok ? r.json() : { packs: [] })).then
 packSel.onchange = () => { loadPack(packSel.value); packSel.blur(); };
 bShuffle.onclick = () => {
   SHUF++; localStorage.setItem('swarmShuffle', SHUF);
-  for (const k of Object.keys(sprSeat)) delete sprSeat[k]; renderSide(true);
+  for (const k of Object.keys(sprSeat)) delete sprSeat[k]; saveSeats(); renderSide(true);
 };
 const NPC_BY_TYPE = {};
 const chars = () => Object.keys(SPR).filter((n) => SPR[n] && SPR[n].battle);   // skips SummonFx
@@ -772,16 +1038,25 @@ const hashStr = (t) => [...(SHUF + ':' + t)].reduce((h, c) => (h * 31 + c.charCo
 function spriteFor(o, isAgent) {
   if (!chars().length) return null;
   if (isAgent) { const spare = npcNames(); return (!SHUF && SPR[NPC_BY_TYPE[o.type]] && NPC_BY_TYPE[o.type]) || (spare.length ? spare[hashStr(o.type || '') % spare.length] : null); }
-  if (sprSeat[o.id] && SPR[sprSeat[o.id]]) return sprSeat[o.id];
-  const taken = new Set([...sessions.keys()].filter((id) => id !== o.id).map((id) => sprSeat[id]));
+  // A chat keeps its character across reloads. Only chats still open hold one: a closed chat's
+  // character goes back to the pool, and repeats happen only when the pack runs out.
+  const open = (x) => x.id !== o.id && (x.live || now() - x.last < 10 * 60e3);
+  const taken = new Set([...sessions.values()].filter(open).map((x) => sprSeat[x.id]).filter(Boolean));
+  if (sprSeat[o.id] && SPR[sprSeat[o.id]]) {
+    const mine = sprSeat[o.id];
+    // Two open chats on one character (after a reopen): the one that got it first keeps it.
+    const rival = [...sessions.values()].find((x) => open(x) && sprSeat[x.id] === mine && x.start < o.start);
+    if (!rival) return mine;
+    taken.add(mine);
+  }
   let party = partyNames(); if (!party.length) return null;
   if (party.every((n) => taken.has(n))) party = chars();   // small pack: borrow the other characters before repeating
   let k = hashStr(o.id) % party.length;
   for (let i = 0; i < party.length && taken.has(party[k]); i++) k = (k + 1) % party.length;
-  sprSeat[o.id] = party[k];
-  const keep = Object.fromEntries(Object.entries(sprSeat).slice(-60)); localStorage.setItem('swarmSeats', JSON.stringify(keep));
+  sprSeat[o.id] = party[k]; saveSeats();
   return party[k];
 }
+function saveSeats() { localStorage.setItem('swarmSeats', JSON.stringify(Object.fromEntries(Object.entries(sprSeat).slice(-60)))); }
 function spriteHtml(o, isAgent, st) {
   const n = spriteFor(o, isAgent), e = n && SPR[n]; if (!e) return '';
   const walk = st === 'work', nb = e.battle.length;
@@ -793,7 +1068,7 @@ function roleCard(o, isAgent) {
   const st = stateOf(o), c = colourOf(o);
   const name = isAgent ? o.type : title(o);
   const sub = isAgent ? 'subagent' : modelName(o.model) || base(o.cwd);
-  const doing = st === 'work' ? o.doing : isAgent ? (o.done ? 'finished' : '') : st === 'turn' ? 'waiting for you' : 'idle ' + ago(now() - o.since);
+  const doing = st === 'work' ? o.doing : isAgent ? (o.done ? 'finished' : '') : st === 'turn' ? 'waiting for you' : st === 'bg' ? 'waiting on a background task' : 'idle ' + ago(now() - o.since);
   const spr = spriteHtml(o, isAgent, st);
   return `<div class="role${isAgent ? ' agent' : ''}${spr ? ' has-spr' : ''}" style="border-left-color:${c}" data-sid="${esc(o.sid || o.id)}"${isAgent ? ` data-aid="${esc(o.id)}"` : ''}>` + spr +
     `<div><span class="n">${esc(cut(name, 30))}</span> <span class="m">${esc(sub)}</span>${!isAgent && o.live?.canSend ? ' <span class="reply" title="You can reply from here (Chat tab)">↩ reply</span>' : !isAgent && o.live?.terminal === 'ssh' ? ' <span class="reply" style="opacity:.6;text-decoration:line-through" title="Runs over SSH without tmux: reply in that terminal">ssh</span>' : ''}</div>` +
@@ -859,11 +1134,17 @@ function loadChat(sid, force) {
   chatAt.set(sid, now());
   // Only a real chat goes in the cache. An error (403 after a key change, 401 on the phone) used to be
   // stored as the chat, renderChat then threw every tick and froze the chip, the Chat tab and the map.
+  const requested = chatAt.get(sid);
   api('/chat/' + sid).then(async (r) => {
     const j = await r.json().catch(() => ({}));
-    if (r.ok && Array.isArray(j.items)) { chats.set(sid, j); if (chatNote.startsWith('Can')) chatNote = ''; }
+    if (chatAt.get(sid) !== requested) return;
+    if (r.ok && Array.isArray(j.items)) {
+      chats.set(sid, j);
+      if (chatSid === sid && chatNote.startsWith('Can')) chatNote = '';
+      if (chatMode && chatSid === sid) renderChat(true);
+    } else if (chatSid !== sid) return;
     else chatNote = r.status === 401 || r.status === 403 ? 'Can’t read this chat: the page key is out of date. Reload the page.' : 'Can’t read this chat (' + r.status + ').';
-  }).catch(() => {});
+  }).catch(() => { if (chatSid === sid) chatNote='Can’t refresh this chat. Retrying…'; });
 }
 // The pane is built once in the markup; each tick only patches what changed,
 // so the log never jumps while you read and the textarea keeps focus.
@@ -875,7 +1156,7 @@ const atBottom = () => chatlog.scrollTop + chatlog.clientHeight >= chatlog.scrol
 chatlog.addEventListener('scroll', () => { chatStick = atBottom(); if (chatStick) chatnew.classList.remove('on'); }, { passive: true });
 chatnew.onclick = () => { chatlog.scrollTop = chatlog.scrollHeight; };
 replyBox.oninput = () => { if (chatSid) drafts.set(chatSid, replyBox.value); };
-replyBox.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } };
+replyBox.onkeydown = (e) => { if (!phone.matches && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } };
 bSend.onclick = () => sendReply();
 const bStop = document.getElementById('bStop');
 bStop.onclick = async () => {
@@ -927,6 +1208,7 @@ chatpane.addEventListener('drop', (e) => {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   e.preventDefault();
+  if (chatpane.classList.contains('codex')) return;
   const uris = (e.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).filter((u) => u.startsWith('file://'));
   if (!isRemote && uris.length === files.length) {
     for (const u of uris) { const p = decodeURIComponent(new URL(u).pathname); insertText(p); }
@@ -936,15 +1218,76 @@ chatpane.addEventListener('drop', (e) => {
 replyBox.addEventListener('paste', (e) => {
   const files = [...(e.clipboardData?.files || [])];
   if (!files.length) return;
-  e.preventDefault(); uploadFiles(files);
+  e.preventDefault();
+  if (!chatpane.classList.contains('codex')) uploadFiles(files);
 });
 document.getElementById('bAttach').onclick = () => document.getElementById('fileIn').click();
 document.getElementById('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadFiles(f); };
 document.getElementById('chatpending').addEventListener('click', (e) => {
+  const choice = e.target.closest('[data-choice]');
+  if (choice) {
+    const row = choice.parentElement, sid = row.dataset.id;
+    if (sid !== chatSid || !row.dataset.request) return;
+    if (choice.dataset.choice === 'accept' && !confirm('Approve this command once in the selected session?')) return;
+    row.querySelectorAll('button').forEach(b => b.disabled = true);
+    api('/decide/' + sid, {method:'POST',body:JSON.stringify({decision:choice.dataset.choice,token:row.dataset.request})})
+      .then(r => {
+        if (!r.ok) throw Error();
+        if (chatSid === sid) chatNote = 'Decision sent.';
+      })
+      .catch(() => { if (chatSid === sid) chatNote='Decision not confirmed. Review the current request.'; })
+      .finally(() => {
+        if (chatSid === sid) chatPend='';
+        setTimeout(() => loadChat(sid,true),400);
+        setTimeout(() => { if (chatSid === sid && chatNote.startsWith('Decision')) chatNote=''; },5000);
+      });
+    return;
+  }
   if (e.target.closest('.open-term') && chatSid) openChat(chatSid);
 });
 
-function renderChat() {
+const openingCodex = new Set();
+function codexActionLabel(L) {
+  return L.canResume ? 'Resume on ' + (L.host || 'this host') : L.canFocus ? 'Show terminal on ' + (L.host || 'this host') + ' ↗' : '';
+}
+async function openCodex(sid) {
+  const L = sessions.get(sid)?.live;
+  if (!L || L.stale || !codexActionLabel(L) || openingCodex.has(sid)) return;
+  openingCodex.add(sid);
+  bottomTab = 'chat';
+  chatNote = L.canResume ? 'Opening this thread on this host…' : 'Focusing terminal…';
+  renderBottom(); renderSide(true);
+  try {
+    const r = await api((L.canResume ? '/resume/' : '/focus/') + sid, {method:'POST'});
+    if (!r.ok) throw Error((await r.json()).error || 'Could not open Codex.');
+    if (L.canResume) {
+      for (let i=0; i<15 && live[sid]?.terminal === 'history'; i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        await pollLive();
+      }
+      if (live[sid]?.terminal === 'history') throw Error('Still waiting for Codex. Check this host before retrying.');
+    } else if (chatSid === sid) {
+      chatNote = 'Terminal focused on this host.';
+      setTimeout(() => { if (chatSid === sid && chatNote === 'Terminal focused on this host.') chatNote = ''; },4000);
+    }
+  } catch (error) {
+    if (chatSid === sid) chatNote = error.message;
+  } finally {
+    openingCodex.delete(sid);
+    renderBottom(); renderSide(true);
+  }
+}
+function attentionText(c, L) {
+  if (!c?.attention) return '';
+  return ({
+    approval: 'Needs approval',
+    inactive: 'No new activity for ' + ago(c.quietSeconds * 1000) + (L.canResume ? '. Resume to reply here.' : '. Check the Codex terminal.'),
+    usage: 'Codex reported a usage limit. Check Codex for the reset time.',
+    interrupted: 'The last turn was interrupted.',
+    failed: 'The last turn failed. Check Codex for details.'
+  })[c.attention] || '';
+}
+function renderChat(fromFetch = false) {
   const sel = findSelected(), ok = !!sel && sel.kind === 'session';
   document.getElementById('bChat').style.display = ok ? '' : 'none';
   if (!ok && bottomTab === 'chat') bottomTab = 'timeline';
@@ -957,51 +1300,76 @@ function renderChat() {
   }
   if (!show) return;
   const n = sel, L = n.live || {};
-  loadChat(n.id);
+  const codex = L.engine === 'codex';
+  chatpane.classList.toggle('codex', codex);
+  if (!fromFetch) loadChat(n.id);
   if (chatSid !== n.id) {
-    chatSid = n.id; chatSig = ''; chatPend = ''; chatStick = true;
+    chatNote = '';
+    chatSid = n.id; chatSig = ''; chatPend = ''; document.getElementById('chatpending').innerHTML = ''; chatStick = true;
     replyBox.value = drafts.get(n.id) || ''; chatnew.classList.remove('on');
   }
   const c0 = chats.get(n.id), c = Array.isArray(c0?.items) ? c0 : null, last = c?.items[c.items.length - 1];
-  const sig = c ? `${c.items.length}:${last ? last.who + last.text.length : ''}` : 'loading';
+  const sig = c ? JSON.stringify([c.items.length, last?.who, last?.ts, last?.text, c.linked, c.unavailable]) : 'loading';
   if (sig !== chatSig) {
     const grew = chatSig && chatSig !== 'loading', keep = chatlog.scrollTop, stick = chatStick;
     chatSig = sig;
     chatlog.innerHTML = !c ? '<div class="empty">Loading…</div>'
-      : c.items.map((m) => `<div class="msg ${m.who}"><div class="who">${m.who === 'you' ? 'You' : 'Claude'}</div>${md(tilde(m.text))}</div>`).join('') ||
-        '<div class="empty">No messages yet.</div>';
+      : c.items.map((m) => `<div class="msg ${m.who}"><div class="who">${m.who === 'you' ? 'You' : m.who === 'codex' ? 'Codex' : 'Claude'}</div>${md(tilde(m.text))}</div>`).join('') ||
+        (codex && c.unavailable ? '<div class="empty">History unavailable. Retrying…</div>' :
+         '<div class="empty">No messages yet.</div>');
     if (stick) chatlog.scrollTop = chatlog.scrollHeight;
     else { chatlog.scrollTop = keep; if (grew) chatnew.classList.add('on'); }
   }
-  const pend = c && c.pending && L.status === 'waiting'
+  const pend = c?.pending?.token
+    ? `<div class="pending"><b>${esc(c.pending.name)}</b>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.pending.input)}</pre>
+        <div data-id="${esc(n.id)}" data-request="${esc(c.pending.token)}" style="display:flex;gap:10px">
+        <button data-choice="decline">Decline</button><button class="on" data-choice="accept">Approve once</button></div></div>`
+    : c && c.pending && L.status === 'waiting'
     ? `<div class="pending"><b>Waiting on you:</b> ${esc(c.pending.name)}<div class="g">${esc(cut(c.pending.input, 400))}</div>` +
       `<div style="margin-top:6px;display:flex;gap:8px;align-items:center">` +
       (L.terminal === 'kitty' ? `<button class="open-term" style="border-color:var(--turn)">Open terminal ↗</button>` : '') +
       `<span class="g">Menus and permission prompts are answered in the terminal.</span></div></div>` : '';
   if (pend !== chatPend) { chatPend = pend; document.getElementById('chatpending').innerHTML = pend; }
-  const why = L.terminal === 'ssh' ? 'Runs over SSH without tmux: reply there. Start it with `tmux new -A -s claude` next time.'
+  const action = document.getElementById('codexAction');
+  action.hidden = !codex || !codexActionLabel(L);
+  action.disabled = !!L.stale || openingCodex.has(n.id);
+  action.textContent = codexActionLabel(L);
+  action.onclick = () => openCodex(n.id);
+  const working = codex && !c?.attention && (L.status === 'busy' || c?.working);
+  const why = codex ? (L.stale ? 'Reconnecting to Codex…' : c?.attention ? attentionText(c, L) : L.status === 'waiting' ? 'Answer the pending request in Codex.'
+    : working ? 'Codex is working…' : !L.canSend ? L.sendReason || 'Draft here. Sending is unavailable for this terminal.'
+    : c && !c.linked && !c.unavailable ? 'Send a message to link this chat. Earlier messages stay in Codex.' : '')
+    : L.terminal === 'ssh' ? 'Runs over SSH without tmux: reply there. Start it with `tmux new -A -s claude` next time.'
     : L.terminal !== 'kitty' && !L.canSend ? `Runs in ${L.terminal || 'an unknown terminal'}: reply there.`
     : !L.canSend ? 'This terminal was opened before remote control was enabled. Use Open chat, or open new sessions in a new kitty window.'
     : L.status === 'busy' ? 'Working: Send queues your message (it reads it as soon as it can). Stop interrupts it.' : '';
-  bSend.disabled = !L.canSend;
-  bSend.textContent = L.status === 'busy' ? 'Queue' : 'Send';
-  bStop.style.display = L.canSend && L.status === 'busy' ? '' : 'none';
-  const note = chatNote || why, ne = document.getElementById('chatnote');
+  bSend.disabled = !!c?.pending?.token || !L.canSend || !!L.stale || !!working || sending.has(n.id);
+  bSend.textContent = !codex && L.status === 'busy' ? 'Queue' : 'Send';
+  bStop.style.display = !codex && L.canSend && L.status === 'busy' ? '' : 'none';
+  const note = (codex && chatNote === 'Sent to Codex.' && c?.linked ? '' : chatNote) || why, ne = document.getElementById('chatnote');
   if (ne.textContent !== note) ne.textContent = note;
 }
+const sending = new Set();
 async function sendReply() {
   const sid = chatSid, text = replyBox.value.trim();
-  if (!sid || !text || bSend.disabled) return;
+  if (!sid || !text || bSend.disabled || sending.has(sid)) return;
+  sending.add(sid);
+  const original = replyBox.value;
   chatNote = 'Sending…'; renderChat();
   try {
     const r = await api('/send/' + sid, { method: 'POST', body: JSON.stringify({ text }) });
     const j = await r.json();
     if (r.ok) {
-      drafts.delete(sid); if (chatSid === sid) replyBox.value = '';
-      chatNote = 'Sent.'; chatStick = true; chatlog.scrollTop = chatlog.scrollHeight;
+      if (drafts.get(sid) === original) drafts.delete(sid);
+      if (chatSid !== sid) return;
+      if (replyBox.value === original) replyBox.value = '';
+      chatNote = sessions.get(sid)?.live?.engine === 'codex' ? 'Sent to Codex.' : 'Sent.'; chatStick = true; chatlog.scrollTop = chatlog.scrollHeight;
       setTimeout(() => loadChat(sid, true), 1500);
-    } else chatNote = j.error || 'Failed.';
-  } catch { chatNote = 'Server not reachable.'; }
+    } else if (chatSid === sid) chatNote = j.error || 'Failed.';
+  } catch { if (chatSid === sid) chatNote = 'Server not reachable.'; }
+  finally { sending.delete(sid); }
+  if (chatSid !== sid) return;
   renderChat();
   setTimeout(() => { chatNote = ''; }, 6000);
 }
@@ -1035,19 +1403,28 @@ function renderDetail(n) {
     `<div class="meta">${meta}</div></div><button class="close">Close</button></div>`;
   if (n.kind === 'session') {
     const L = n.live || {};
-    const where = L.terminal === 'kitty' ? '' : L.terminal ? ` <span class="g">(runs in ${esc(L.terminal)}, no window here)</span>` : '';
+    const where = L.engine === 'codex' ? esc(L.canSend ? 'Codex · Text replies enabled' : L.sendReason || 'Codex · Draft only') : L.terminal === 'kitty' ? '' : L.terminal ? ` <span class="g">(runs in ${esc(L.terminal)}, no window here)</span>` : '';
     const endOk = config.endCommand && L.canSend && L.status !== 'busy';
     const endLabel = endArm === n.id ? `Confirm: ${esc(config.endCommand)}, then close` : 'End session';
-    h += `<div style="margin:-4px 0 10px;display:flex;gap:8px;align-items:center"><button id="bOpen"${L.terminal === 'kitty' ? '' : ' disabled'}>Open chat ↗</button>` +
+    h += L.engine === 'codex' ? `<div class="g">${where} · ${esc(contextLabel(L))}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+      ${codexActionLabel(L) ? `<button id="showCodex"${L.stale || openingCodex.has(n.id) ? ' disabled' : ''}>${esc(codexActionLabel(L))}</button>` : ''}
+      <button id="freshChat">Continue in fresh chat</button>
+      <button id="archiveChat"${L.closed ? ' hidden' : ''}>${hiddenChats.has(n.id) ? 'Restore' : 'Archive here'}</button>
+      ${L.canLogEnd ? `<button id="bEnd" class="${endArm === n.id ? 'arm' : ''}"${!L.canSend || L.status !== 'idle' || L.attention || L.endingLog ? ' disabled' : ''}>${L.endingLog ? 'Saving log…' : endArm === n.id ? 'Confirm save and close' : 'End session, then close'}</button>` : ''}
+      ${L.endNote ? `<span role="status">${esc(L.endNote)}</span>` : ''}
+      ${L.terminal === 'history' && !L.closed ? '<small>Resume in Codex to run session-end.</small>' : ''}
+      <button id="quickClose"${(L.terminal !== 'history' && !L.canSend) || L.endingLog || L.stale || ['busy','waiting'].includes(L.status) || ['inactive','approval'].includes(L.attention) ? ' disabled' : ''}>${L.closed ? 'Restore to map' : 'Close without log'}</button></div>` :
+      `<div style="margin:-4px 0 10px;display:flex;gap:8px;align-items:center"><button id="bOpen"${L.terminal === 'kitty' ? '' : ' disabled'}>Open chat ↗</button>` +
       (config.endCommand ? `<button id="bEnd" class="${endArm === n.id ? 'arm' : ''}"${endOk ? '' : ' disabled'} title="${L.status === 'busy' ? 'Working: wait for its turn' : 'Types ' + esc(config.endCommand) + ' into the session, then closes its window once it is done (not if it asks you something)'}">${endLabel}</button>` : '') +
       `${where}</div>`;
+
     const pinned = window.swarmMap?.pinned(n.id);
     const tree = (window.swarmMap?.layout?.().now || 'tree') === 'tree';
     h += `<div id="grpbar"><button id="bRename" title="Rename this chat (types /rename into it)">✎ Rename</button>` +
-      `<button id="bCompact" class="${ctxLevel(n.ctx) === 'red' ? 'arm' : ''}"${L.canSend && L.status !== 'busy' ? '' : ' disabled'} title="Types /compact: summarises the chat so each next turn re-reads less">⇣ Compact${n.ctx ? ' · ' + kfmt(n.ctx) : ''}</button>` +
-      `<button id="bPin" class="${pinned ? 'on' : ''}" title="${pinned ? 'Pinned: stays where it is. Click to return it to the automatic row' : 'Keep this chat and its tools and agents where they are now'}">📌 ${pinned ? 'Pinned' : 'Pin'}</button>` +
-      `<button id="bMove" title="Drag this button to move the chat with all its tools and agents">✥ Drag to move</button></div>`;
-    if (!tree) h = h.replace(/<button id="bPin"[\s\S]*?Drag to move<\/button>/, '<span class="g" style="font-size:12px">Pin and move work in the Tree layout</span>');
+      (L.engine === 'codex' ? '' : `<button id="bCompact" class="${ctxLevel(n.ctx) === 'red' ? 'arm' : ''}"${L.canSend && L.status !== 'busy' ? '' : ' disabled'} title="Types /compact: summarises the chat so each next turn re-reads less">⇣ Compact${n.ctx ? ' · ' + kfmt(n.ctx) : ''}</button>`) +
+      `<button id="bPin" class="${pinned ? 'on' : ''}" title="${pinned ? 'Pinned: locked in place, cannot be dragged. Click to unlock' : 'Lock this chat and its tools and agents where they are now'}">📌 ${pinned ? 'Pinned' : 'Pin'}</button></div>`;
+    if (!tree) h = h.replace(/<button id="bPin"[^>]*>[^<]*<\/button>/, '<span class="g" style="font-size:12px">Pin works in the Tree layout</span>');
   }
   h += `<div class="kv"><div>Now</div><div>${esc(st === 'work' ? n.doing : statusText(n))}</div></div>`;
   const tabs = ['activity', 'stats'];
@@ -1062,6 +1439,11 @@ function renderDetail(n) {
       `<div>Started</div><div>${hhmm(n.start)} (${ago(now() - n.start)} ago)</div>` +
       `<div>Last event</div><div>${hhmm(n.last)}</div>` +
       (n.kind === 'session' ? `<div>Turns</div><div>${n.turns}</div><div>Context now</div><div style="color:${CTX_COL[ctxLevel(n.ctx)] || 'inherit'}">${n.ctx ? kfmt(n.ctx) + ' tokens' + (ctxLevel(n.ctx) === 'red' ? ' · Compact or start a new chat' : '') : '—'}</div>` : '') +
+      (n.kind === 'session' ? (() => {
+        const pl = placeOf(n.id), mates = sharedLinks().filter((l) => l.a === n.id || l.b === n.id);
+        return `<div>Project</div><div>${pl?.project ? esc(pl.place) + (pl.fromCwd ? ' <span class="g">(cwd)</span>' : '') : '—'}</div>` +
+          (mates.length ? `<div>Same place as</div><div>${mates.map((l) => { const o = sessions.get(l.a === n.id ? l.b : l.a); return esc(cut(o ? title(o) : '?', 30)) + ' <span class="g">· ' + esc(l.place) + '</span>'; }).join('<br>')}</div>` : '');
+      })() : '') +
       `<div>Output</div><div>${kfmt(n.out)} tokens</div><div>Tool calls</div><div>${n.calls}</div>` +
       `<div>Failures</div><div class="${n.fails ? 'o' : ''}">${n.fails}</div></div>`;
     const tools = Object.entries(n.tools).sort((a, b) => b[1] - a[1]).slice(0, 10);
@@ -1073,6 +1455,8 @@ function renderDetail(n) {
   const scroll = side.scrollTop;
   side.innerHTML = h;
   side.scrollTop = scroll;
+  const showCodex = side.querySelector('#showCodex');
+  if (showCodex) showCodex.onclick = () => openCodex(n.id);
   const bo = side.querySelector('#bOpen'); if (bo) bo.onclick = () => openChat(n.id);
   if (n.kind === 'session') wireGroupBar(n);
   const be = side.querySelector('#bEnd');
@@ -1081,7 +1465,7 @@ function renderDetail(n) {
     endArm = null;
     try {
       const r = await api('/end/' + n.id, { method: 'POST' });
-      chatNote = r.ok ? `Sent ${config.endCommand}.` : ((await r.json()).error || 'Failed.');
+      chatNote = r.ok ? (n.live?.engine === 'codex' ? 'Saving session log. Close follows verification.' : `Sent ${config.endCommand}.`) : ((await r.json()).error || 'Failed.');
     } catch { chatNote = 'Server not reachable.'; }
     bottomTab = 'chat'; renderSide(true); renderBottom();
   };
@@ -1111,7 +1495,7 @@ async function saveName(n, raw) {
   localNames[n.id] = { name, was: n.live?.name || '' };
   localStorage.setItem('swarmNames', JSON.stringify(localNames));
   let note = 'Renamed here only (the chat could not receive /rename now).';
-  if (n.live?.canSend) {
+  if (n.live?.canSend && n.live.engine !== 'codex') {
     try {
       const r = await api('/send/' + n.id, { method: 'POST', body: JSON.stringify({ text: '/rename ' + name }) });
       if (r.ok) note = 'Renamed.'; else note = 'Renamed here only: ' + ((await r.json()).error || 'send failed');
@@ -1137,6 +1521,43 @@ function renameAt(sid, x, y) {
   inp.onblur = () => finish(true);
 }
 function wireGroupBar(n) {
+  const close = side.querySelector('#quickClose');
+  if (close) {
+    side.querySelector('#archiveChat').onclick = () => archiveHere(n.id);
+    close.onclick = async () => {
+      const restoring = !!n.live.closed;
+      const explanation = n.live.terminal === 'history'
+        ? 'This removes the saved chat from the map on all devices. You can restore it under Archived.'
+        : 'This exits Codex. Unsaved drafts may be lost.';
+      if (!restoring && !confirm('Close ' + title(n) + ' without a session log? ' + explanation)) return;
+      close.disabled = true;
+      try {
+        const r = await api((restoring ? '/restore/' : '/close/') + n.id, {method:'POST',body:JSON.stringify({confirm:'close'})});
+        if (!r.ok) return alert((await r.json()).error || 'Unable to close.');
+        if (restoring && hiddenChats.has(n.id)) archiveHere(n.id);
+        await pollLive();
+        if (selected?.sid === n.id) selectNode(null);
+        layoutDirty = true;
+        renderInbox();
+      } catch { alert('Could not confirm the change. Refresh the map before retrying.'); }
+      finally { close.disabled = false; }
+    };
+    side.querySelector('#freshChat').onclick = async () => {
+      const items = chats.get(n.id)?.items || [];
+      const note = ['Continue ' + title(n) + '. Review this history as background only.',
+        ...items.slice(-4).map(m => (m.who === 'you' ? 'User' : 'Assistant') + ': ' + m.text.slice(-1500)),
+        'Next step: '].join('\n\n');
+      if (!confirm('Open a new session with an editable handoff draft? Review it before sending.')) return;
+      try {
+        const r = await api('/new',{method:'POST',body:JSON.stringify({model:config.models.find(m => m.engine === 'codex' && m.id === n.live.model)?.id || config.models.find(m => m.engine === 'codex')?.id,cwd:n.cwd,name:''})});
+        const j = await r.json();
+        if (!r.ok) return alert(j.error || 'Unable to open chat.');
+        pendingNew = {sid:j.sessionId,t:now()-2000,cwd:j.cwd,engine:'codex',note,launchId:j.launchId};
+        newpop.classList.remove('on');
+        pollLive();
+      } catch { alert('Check for a new session before retrying.'); }
+    };
+  }
   side.querySelector('#bRename').onclick = () => startRename(n);
   const bc = side.querySelector('#bCompact');
   if (bc) bc.onclick = async () => {
@@ -1149,16 +1570,6 @@ function wireGroupBar(n) {
   };
   const ren = side.querySelector('h2 .ren'); if (ren) ren.onclick = () => startRename(n);
   const bp = side.querySelector('#bPin'); if (bp) bp.onclick = () => { window.swarmMap?.pin(n.id, !window.swarmMap.pinned(n.id)); renderSide(true); };
-  const mv = side.querySelector('#bMove') || {};
-  mv.onpointerdown = (e) => {
-    e.preventDefault(); mv.setPointerCapture(e.pointerId); mv.classList.add('drag'); sideBusy = true;
-    let lx = e.clientX, ly = e.clientY;
-    mv.onpointermove = (m) => { window.swarmMap?.moveGroup(n.id, m.clientX - lx, m.clientY - ly, false); lx = m.clientX; ly = m.clientY; };
-    mv.onpointerup = mv.onpointercancel = () => {
-      mv.onpointermove = mv.onpointerup = mv.onpointercancel = null; mv.classList.remove('drag'); sideBusy = false;
-      window.swarmMap?.moveGroup(n.id, 0, 0, true); renderSide(true);
-    };
-  };
 }
 // ------------------------------- new chat ---------------------------------
 const newpop = document.getElementById('newpop'), newCwd = document.getElementById('newCwd');
@@ -1172,7 +1583,12 @@ document.getElementById('bNew').onclick = () => {
   document.getElementById('newCwds').innerHTML = cwds.map((c) => `<option value="${esc(c)}">`).join('');
   const sel = selected?.sid && sessions.get(selected.sid);
   newCwd.value = sel?.cwd || cwds[0] || '';
-  newNote.textContent = ''; document.getElementById('newName').value = '';
+  newModel.onchange = () => {
+    const codex = config.models?.find(m => m.id === newModel.value)?.engine === 'codex';
+    newNote.textContent = codex ? 'Your messages and Codex’s replies will appear here.' : '';
+  };
+  newModel.onchange();
+  document.getElementById('newName').value = '';
 };
 document.getElementById('newCancel').onclick = () => newpop.classList.remove('on');
 newpop.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('newGo').click(); if (e.key === 'Escape') { e.stopPropagation(); newpop.classList.remove('on'); } });
@@ -1184,19 +1600,28 @@ document.getElementById('newGo').onclick = async () => {
     const r = await api('/new', { method: 'POST', body: JSON.stringify({ model: newModel.value, cwd: newCwd.value.trim(), name }) });
     const j = await r.json();
     if (!r.ok) { newNote.textContent = j.error || 'Failed.'; return; }
-    pendingNew = { t: now() - 2000, cwd: j.cwd, name };
-    newNote.textContent = 'Opened minimized. It appears on the map in a few seconds; click it to chat.';
-    setTimeout(() => newpop.classList.remove('on'), 1500);
+    pendingNew = { t: now() - 2000, cwd: j.cwd, name, engine: j.engine, launchId: j.launchId };
+    newNote.textContent = name ? 'Opening and sending the name as the first message…' : 'Opening… switching to it in a few seconds.';
+    setTimeout(() => newpop.classList.remove('on'), 1200);
   } catch { newNote.textContent = 'Server not reachable.'; }
 };
 function adoptNew() {
   if (!pendingNew) return;
   if (now() - pendingNew.t > 120e3) { pendingNew = null; return; }
-  const s = [...sessions.values()].find((x) => x.start >= pendingNew.t && x.cwd === pendingNew.cwd);
+  const s = [...sessions.values()].find(x => x.start >= pendingNew.t && x.cwd === pendingNew.cwd &&
+    (!pendingNew.engine || x.live?.engine === pendingNew.engine) &&
+    (!pendingNew.launchId || x.live?.launchId === pendingNew.launchId));
+  if (pendingNew.note) {
+    const options = [...sessions.values()].filter(x => pendingNew.sid ? x.id === pendingNew.sid :
+      pendingNew.launchId && x.live?.launchId === pendingNew.launchId);
+    if (options.length !== 1 || drafts.has(options[0].id)) return;
+    drafts.set(options[0].id,pendingNew.note);
+    pendingNew = null;
+    return selectNode(options[0]);
+  }
   if (!s) return;
   pendingNew = null;
-  // Don't switch away from the chat you are in; only jump to the new one if nothing is selected.
-  if (!selected) selectNode(s);
+  selectNode(s);   // jump straight into the new chat
 }
 function countUses(name) {
   let k = 0;
@@ -1211,7 +1636,7 @@ function renderBottom() {
   document.getElementById('chip').innerHTML = sel && sel.kind !== 'avail'
     ? `showing: ${esc(cut(sel.kind === 'session' ? title(sel) : sel.type, 40))} · <a href="#" id="clr" style="color:var(--work)">all</a>` : 'all sessions';
   const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); selectNode(null); };
-  if (bottomTab === 'chat' || list.matches(':hover')) return;
+  if (bottomTab === 'chat' || (matchMedia('(hover:hover)').matches && list.matches(':hover'))) return;
   let evs = timeline;
   if (sel && sel.kind === 'session') evs = evs.filter((e) => e.sid === sel.id);
   else if (sel && sel.kind === 'agent') evs = evs.filter((e) => e.aid === sel.id);
@@ -1236,11 +1661,11 @@ function connect() {
     sessions = new Map(); timeline = []; pings = [];
     for (const l of JSON.parse(m.data)) apply(l, false);
     prune(); layoutDirty = true; fitted = false;
-    live.className = 'live'; live.querySelector('span').textContent = 'Live';
+    streamReady = true; paintSync();
     pollLive().then(() => { renderHeader(); renderSide(true); renderBottom(); emit(userCam ? 'change' : 'reset'); });
   });
   es.onmessage = (m) => apply(m.data, true);
-  es.onerror = () => { live.className = 'live off'; live.querySelector('span').textContent = 'reconnecting'; };
+  es.onerror = () => { streamReady = false; paintSync(); };
 }
 
 setInterval(pollLive, 3000);
@@ -1250,6 +1675,167 @@ setInterval(() => {
     try { f(); } catch (e) { console.error('[graph-quest] tick', e); }
 }, 1000);
 connect();
+
+// Phone navigation shares the desktop selection, stream and chat cache.
+const phone = matchMedia('(max-width: 760px)');
+const inbox = document.getElementById('inbox');
+const phoneNav = document.getElementById('phoneNav');
+const phoneSheet = document.getElementById('phoneSheet');
+const phoneInfo = document.getElementById('phoneInfo');
+const phoneIcons = {
+  agents: 'M4 4h16v14H4z M8 10v2 M16 10v2 M12 4V1 M9 21h6',
+  activity: 'M2 12h5l3-9 4 18 3-9h5',
+  map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15',
+  more: 'M4 6h16 M4 12h16 M4 18h16'
+};
+let phoneHome = 'agents', inboxHTML = '', inboxDown = false;
+const phoneMenu = document.getElementById('phoneMenu');
+function openPhoneMenu() {
+  phoneMenu.replaceChildren();
+  const controls = document.querySelectorAll('#views button:not([data-v="agents"])');
+  for (const control of controls) {
+    const item = document.createElement('button');
+    item.textContent = control.textContent;
+    item.classList.toggle('on', control.classList.contains('on'));
+    item.onclick = () => {
+      phoneMenu.close();
+      if (control.dataset.v) {
+        phoneHome = 'extra';
+        phonePage(phoneHome);
+      }
+      control.click();
+    };
+    phoneMenu.append(item);
+  }
+  phoneMenu.showModal();
+}
+phoneMenu.onclick = event => {
+  if (event.target === phoneMenu) phoneMenu.close();
+};
+for (const b of phoneNav.children) {
+  const page = b.dataset.page;
+  b.insertAdjacentHTML('afterbegin', `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${phoneIcons[page]}"/></svg>`);
+  b.onclick = () => {
+    if (page === 'more') return openPhoneMenu();
+    if (phoneHome === 'extra') showView('agents');
+    phoneHome = page;
+    selectNode(null);
+    if (page === 'map') requestAnimationFrame(fitNow);
+  };
+}
+function phoneRow(s) {
+  const st = stateOf(s), live = s.live || {};
+  const provider = live.engine === 'codex' ? 'Codex' : modelName(s.model) || 'Claude';
+  const meta = [provider, contextLabel(live), live.engine === 'codex' ? (live.terminal === 'history' ? 'View only' : live.canSend ? 'Reply' : 'Draft only') : '', base(s.cwd)].filter(Boolean);
+  const action = live.attention ? activityLabel(live.attention) : live.status === 'busy' ? 'Working' : chats.get(s.id)?.attention ? attentionText(chats.get(s.id), live) : live.engine === 'codex' && live.status === 'unknown'
+    ? (live.canSend ? 'Status unknown' : live.sendReason || 'Waiting for Codex')
+    : needsYou(s) ? 'Waiting for your response' : st === 'work' ? s.doing || 'Working' :
+    st === 'turn' ? 'Turn finished' : statusText(s);
+  return `<button class="sessionRow" data-sid="${esc(s.id)}">
+    <span class="avatar">${spriteHtml(s, false, 'idle') || esc(provider[0])}</span>
+    <span><strong>${esc(title(s))}</strong><small>${esc(meta.join(' · '))}</small>
+    <small>${esc(action)}</small></span><span class="time">${ago(now() - s.last)}</span></button>`;
+}
+function renderInbox() {
+  if (inboxDown) return;
+  const groups = [[], [], [], [], []];
+  for (const s of [...sessions.values()].sort((a,b) => b.last - a.last)) {
+    const st = stateOf(s);
+    const i = needsYou(s) || chats.get(s.id)?.attention === 'approval' ? 0 : s.live?.status === 'unknown' ? 2 : st === 'work' || st === 'bg' ? 1 : st === 'idle' ? 3 : 2;
+    groups[(hiddenChats.has(s.id) || s.live?.closed) && i !== 0 ? 4 : i].push(phoneRow(s));
+  }
+  const labels = ['Needs you', 'Working', 'Recent', 'Idle', 'Archived and closed'];
+  const html = recordingCards() + groups.map((rows,i) => {
+    if (!rows.length) return '';
+    const name = labels[i] + ' · ' + rows.length;
+    if (i >= 3) return `<details data-group="${i}"><summary>${name}</summary>${rows.join('')}</details>`;
+    return `<section class="${['attention','running','recent'][i]}"><h2>${name}</h2>${rows.join('')}</section>`;
+  }).join('') || '<p class="empty">No recent sessions. Start a new chat below.</p>';
+  if (html === inboxHTML) return;
+  const open = [...inbox.querySelectorAll('details[open]')].map(d => d.dataset.group);
+  const focus = document.activeElement?.dataset.sid;
+  inbox.innerHTML = inboxHTML = html;
+  for (const d of inbox.querySelectorAll('details')) d.open = open.includes(d.dataset.group);
+  if (focus) inbox.querySelector(`[data-sid="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
+}
+inbox.onpointerdown = () => { inboxDown = true; };
+for (const event of ['pointerup','pointercancel']) window.addEventListener(event, () => { inboxDown = false; });
+inbox.onclick = e => {
+  const session = sessions.get(e.target.closest('[data-sid]')?.dataset.sid);
+  if (session) selectNode(session);
+};
+function phonePage(page) {
+  if (app.dataset.page === page) return;
+  if (phoneMenu.open) phoneMenu.close();
+  app.dataset.page = page;
+  for (const b of phoneNav.children) {
+    if (b.dataset.page === (page === 'extra' ? 'more' : page)) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  }
+}
+function syncPhone() {
+  if (!phone.matches) return;
+  const n = findSelected();
+  if (!n) {
+    if (history.state?.questSession && ['chat','details'].includes(app.dataset.page)) history.back();
+    phonePage(phoneHome);
+    if (phoneHome === 'agents') renderInbox();
+    return;
+  }
+  if (!history.state?.questSession) history.pushState({questSession:true}, '');
+  if (phoneHome === 'extra') { showView('agents'); phoneHome = 'agents'; }
+  const chat = n.kind === 'session' && bottomTab === 'chat';
+  phonePage(chat ? 'chat' : 'details');
+  document.querySelector('#phoneTitle strong').textContent = n.kind === 'session' ? title(n) : n.type || n.name;
+  const problem = n.live?.attention || chats.get(n.id)?.attention;
+  const label = problem ? ({approval:'Needs approval',inactive:'No recent activity',usage:'Usage limit',failed:'Turn failed',interrupted:'Interrupted'})[problem] : n.live?.engine === 'codex' ? (chats.get(n.id)?.working || n.live.status === 'busy' ? 'Codex · Working' : n.live.terminal === 'history' ? 'Saved chat' : n.live.canSend ? 'Codex · Ready' : 'Codex · Draft only') : n.kind === 'session' ? statusText(n) : '';
+  document.querySelector('#phoneTitle small').textContent = [label,contextLabel(n.live)].filter(Boolean).join(' · ');
+  phoneInfo.hidden = n.kind !== 'session';
+  phoneInfo.textContent = chat ? 'Details' : 'Chat';
+}
+phoneInfo.onclick = () => {
+  bottomTab = bottomTab === 'chat' ? 'timeline' : 'chat';
+  renderSide(true); renderBottom();
+};
+document.getElementById('phoneBack').onclick = () => {
+  if (history.state?.questSession) history.back();
+  else selectNode(null);
+};
+window.addEventListener('popstate', () => {
+  if (phone.matches && selected) selectNode(null);
+});
+document.getElementById('phoneNew').onclick = () => {
+  phoneSheet.append(newpop);
+  document.getElementById('bNew').click();
+  phoneSheet.showModal();
+};
+phoneSheet.onclose = () => {
+  newpop.classList.remove('on');
+  document.getElementById('maphead').append(newpop);
+};
+new MutationObserver(() => {
+  if (phoneSheet.open && !newpop.classList.contains('on')) phoneSheet.close();
+}).observe(newpop, {attributes:true, attributeFilter:['class']});
+function sizePhone() {
+  if (!phone.matches || !window.visualViewport || visualViewport.scale !== 1) return;
+  app.style.setProperty('--phone-height', visualViewport.height + 'px');
+  app.style.setProperty('--phone-top', visualViewport.offsetTop + 'px');
+  if (chatMode && chatStick) chatlog.scrollTop = chatlog.scrollHeight;
+}
+window.visualViewport?.addEventListener('resize', sizePhone);
+window.visualViewport?.addEventListener('scroll', sizePhone);
+phone.addEventListener('change', () => {
+  if (phoneMenu.open) phoneMenu.close();
+  if (phoneSheet.open) phoneSheet.close();
+  if (phone.matches && document.querySelector('.xtab[style*="block"]')) phoneHome = 'extra';
+  sizePhone(); renderSide(true); renderBottom();
+});
+const desktopHint = replyBox.placeholder;
+function phoneHint() {
+  replyBox.placeholder = phone.matches ? 'Message…' : desktopHint;
+}
+phone.addEventListener('change', phoneHint);
+phoneHint(); sizePhone(); syncPhone();
 </script>
 <link rel="stylesheet" href="/static/map.css">
 <script type="module" src="/static/map.js"></script>

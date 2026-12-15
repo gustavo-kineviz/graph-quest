@@ -61,9 +61,9 @@ const ICON_FONTS = [{
 // Kineviz purple on the dark canvas; yellow is the one highlight (your turn).
 const C = {
   you: '#ECECF0', work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26', idle: '#85878F',
-  tool: '#5B5D68', toolHot: '#B9AEFF', avail: '#4A4B55', brand: '#4A36EC',
+  tool: '#5B5D68', toolHot: '#B9AEFF', avail: '#4A4B55', brand: '#4A36EC', shared: '#3FC1C9',
 };
-const SIZE = { you: 34, session: 44, agent: 32, tool: 9, avail: 10 };
+const SIZE = { you: 34, session: 44, agent: 32, tool: 9, avail: 10, item: 24 };
 // Characters (you, sessions, agents) are drawn as the sprite alone: their disc takes the canvas
 // colour so it disappears, and state shows only in the moving ring round them.
 const BG = '#1C1C1C';   // the dark theme's canvas colour (sampled)
@@ -71,9 +71,10 @@ const SPRITE_ROLES = new Set(['you', 'session', 'agent']);
 const SPR_SCALE = 0.16;
 const SPR_REF_H = 34;      // typical character strip height (px); the scale is computed from this
 const FONT = 'system-ui, "Noto Sans", sans-serif';   // the viewer's UI font
-const MARK_C = { work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26' };   // = C.work / C.turn / C.fail
+const MARK_C = { work: '#8B7DFF', turn: '#FFD640', fail: '#FF8C26', bg: '#7FA7B8' };   // = C.work / C.turn / C.fail
 // Subagents hang this far below their session (clear of its 2-line name + status) and this far apart.
 const AG_DOWN = 18, AG_GAP = 11;
+const ITEM_UP = 6.5;      // a project item sits this far above its sessions
 const NODE_R = 0.07;      // node radius per unit of size, world units (measured; kineviz.gl has no getter)   // sprite height per unit of node size, in world units (calibrated by eye)
 
 // A session block you moved or pinned keeps its spot: anchor = where its session node sits.
@@ -127,12 +128,16 @@ const suggestLayout = (n) => (n <= 6 ? 'tree' : n <= 16 ? 'radial' : 'grid');
 let layoutPick = localStorage.getItem('swarmLayout') || 'auto';
 const layoutNow = () => (layoutPick === 'auto' ? suggestLayout(S.visibleSessions().length) : (LAYOUTS[layoutPick] ? layoutPick : 'tree'));
 
-// Sessions that talk to each other sit next to each other, so their peer line is short
+// Sessions that talk to each other, or work in the same folder, sit next to each other, so their peer line is short
 // and does not run through other blocks.
 function orderByPeers(list) {
   const idx = new Map(list.map((s, i) => [s.id, i])), adj = new Map();
   const link = (a, b) => { if (!adj.has(a)) adj.set(a, new Set()); adj.get(a).add(b); };
   for (const p of S.peerLinks) if (idx.has(p.from) && idx.has(p.to) && p.from !== p.to) { link(p.from, p.to); link(p.to, p.from); }
+  for (const l of S.sharedLinks?.() || []) if (idx.has(l.a) && idx.has(l.b)) { link(l.a, l.b); link(l.b, l.a); }
+  const byPlace = new Map();                      // same main folder = same item: keep them side by side
+  for (const s of list) { const pl = S.placeOf?.(s.id)?.place; if (pl) { if (!byPlace.has(pl)) byPlace.set(pl, []); byPlace.get(pl).push(s.id); } }
+  for (const ids of byPlace.values()) for (let i = 1; i < ids.length; i++) { link(ids[i - 1], ids[i]); link(ids[i], ids[i - 1]); }
   if (!adj.size) return list;
   const by = new Map(list.map((s) => [s.id, s])), seen = new Set(), out = [];
   for (const s of list) {
@@ -194,8 +199,9 @@ function buildModel() {
     const at = (side, down) => ({ x: cx + t[0] * side + d[0] * down, y: cy + t[1] * side + d[1] * down });
     const sid = 's:' + s.id, st = S.stateOf(s);
     const sub = st === 'work' ? (s.doing || 'Working') : S.statusText(s);
-    nodes.push({ id: sid, role: 'session', icon: 'terminal', name: clip(noEmoji(S.title(s)), 64), state: mark(st) + clip(tidy(sub), 38),
-                 x: cx, y: cy, color: BG, st, ref: s });
+    const pl = S.placeOf?.(s.id);
+    nodes.push({ id: sid, role: 'session', icon: 'terminal', name: clip(noEmoji(S.title(s)), 64), state: mark(st) + (s.live?.host ? s.live.host + ' · ' : '') + clip(tidy(sub), 38),
+                 proj: pl?.project ? pl.place : '', projName: pl?.project || '', x: cx, y: cy, color: BG, st, ref: s });
     if (mode !== 'grid') edges.push({ id: 'you|' + sid, source: 'you', target: sid, relationship: st === 'work' ? 'live' : 'org' });
     const members = [sid];
 
@@ -239,6 +245,25 @@ function buildModel() {
       edges.push({ id: 'p:' + key, source: a, target: b, relationship: 'peer' });
     }
   }
+  // Project items: one per folder sessions work in, each session hangs from its folder's item (an icon
+  // from /items). Sessions in the same folder meet at one item instead of a line per pair.
+  const itemSids = new Map();                     // place -> Set of session ids
+  const addItem = (pl, sid) => { if (!pl) return; if (!itemSids.has(pl)) itemSids.set(pl, new Set()); itemSids.get(pl).add(sid); };
+  for (const s of list) { const pl = S.placeOf?.(s.id); if (pl?.project) addItem(pl.place, s.id); }
+  for (const l of S.sharedLinks?.() || []) if (place.has(l.a) && place.has(l.b)) { addItem(l.place, l.a); addItem(l.place, l.b); }
+  const taken = [];
+  for (const [pl, sids] of [...itemSids.entries()].sort((a, b) => b[1].size - a[1].size)) {
+    // Above its sessions (away from their agents), centred over them; nudged sideways off another item.
+    let x = 0, y = 0;
+    for (const sid of sids) { const q = place.get(sid); x += q.cx - q.d[0] * ITEM_UP; y += q.cy - q.d[1] * ITEM_UP; }
+    x /= sids.size; y /= sids.size;
+    const t = place.get([...sids][0]).t;
+    for (let k = 1; taken.some((o) => Math.hypot(o.x - x, o.y - y) < 5) && k < 12; k++) { x += t[0] * 6 * (k % 2 ? k : -k); y += t[1] * 6 * (k % 2 ? k : -k); }
+    taken.push({ x, y });
+    const id = 'i:' + pl;
+    nodes.push({ id, role: 'item', icon: 'folder', name: pl.split('/').pop() || pl, place: pl, state: '', x, y, color: BG, sids: [...sids] });
+    for (const sid of sids) edges.push({ id: 's:' + sid + '|' + id, source: 's:' + sid, target: id, relationship: 'item' });
+  }
   if (S.opts.avail) {
     // A row under everything, so they never sit on a line.
     const av = S.availableAgents(), floor = Math.min(-11, ...nodes.map((n) => n.y)) - 8;
@@ -251,10 +276,10 @@ function buildModel() {
 const noEmoji = (s) => (s || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim();
 const tidy = (s) => noEmoji(s).replace(/mcp__claude-in-chrome__/g, 'chrome: ').replace(/mcp__/g, '');
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
-const mark = (st) => (st === 'work' ? '● ' : st === 'turn' ? '◌ ' : st === 'fail' ? '✕ ' : '');
+const mark = (st) => (st === 'work' ? '● ' : st === 'turn' ? '◌ ' : st === 'fail' ? '✕ ' : st === 'bg' ? '◷ ' : '');
 // Sessions and agents get their label from the sprite overlay (always above the sprite, halo,
 // minimum pixel size); kineviz.gl's TextLayer keeps the small nodes. Logged in kineviz-gl-notes.
-const OWN_LABEL = new Set(['session', 'agent']);
+const OWN_LABEL = new Set(['session', 'agent', 'item']);
 const props = (n) => ({ name: n.name, state: n.state, cap: OWN_LABEL.has(n.role) ? '' : n.name, capState: OWN_LABEL.has(n.role) ? '' : n.state });
 const rgb = (hex) => [1, 3, 5].map((p) => parseInt(hex.slice(p, p + 2), 16));
 
@@ -288,6 +313,7 @@ function SwarmMap({ container }) {
       await api.style.setRelationshipColor('live', C.work);
       await api.style.setRelationshipColor('tool', '#2E2F37');
       await api.style.setRelationshipColor('peer', '#9EA0A8');
+      await api.style.setRelationshipColor('item', C.shared);
       setReady(true);
     })();
     return () => { off = true; };
@@ -312,6 +338,7 @@ function SwarmMap({ container }) {
       await api.style.setRelationshipShape('live', hier);
       await api.style.setRelationshipShape('tool', 'straight');
       await api.style.setRelationshipShape('peer', 'curve');
+      await api.style.setRelationshipShape('item', 'straight');
     }
     byId.current = new Map(m.nodes.map((n) => [n.id, n]));
     const sh = shown.current;
@@ -421,6 +448,27 @@ function SwarmMap({ container }) {
   }, [ready]);
 
   const groupIds = (sid) => model.current.nodes.filter((n) => n.id === 's:' + sid || n.sid === sid).map((n) => n.id);
+  const sidOf = (id) => (id.startsWith('s:') ? id.slice(2) : byId.current.get(id)?.sid);
+
+  // Pinned block = locked. kineviz.gl has no per-node drag lock (its pin only stops the layout),
+  // so on press over a pinned node we switch the engine's drag handler off until release.
+  // Window capture phase runs before the engine's own mousedown on its container.
+  useEffect(() => {
+    if (!ready) return;
+    const ia = () => apiRef.current?.camera.interaction;
+    let locked = false;
+    const down = (e) => {
+      const i = ia();
+      if (!i?.container?.contains(e.target) || e.button !== 0) return;
+      const r = i.container.getBoundingClientRect();
+      const hit = i.picker?.pickNodes(e.clientX - r.left, e.clientY - r.top);
+      if (hit?.type === 'node' && anchors.has(sidOf(hit.nodeId))) { i.drag.enabled = false; locked = true; }
+    };
+    const up = () => { if (locked) { const i = ia(); if (i) i.drag.enabled = true; locked = false; } };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('mouseup', up, true);
+    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('mouseup', up, true); up(); };
+  }, [ready]);
   // kineviz.gl's flyToNodes frames the nodes' centre points only: one node is a 0-size box and the
   // camera dives into the sprite. Keep the camera at least ZOOM_MIN of the fit-all distance away (~2.2x the Fit zoom).
   const ZOOM_MIN = 0.45;
@@ -517,6 +565,8 @@ function SwarmMap({ container }) {
   const dragging = useRef(new Set());
   const youImg = useRef(false);
   useEffect(() => { fetch('/sprites/you.png').then((r) => { youImg.current = r.ok; }).catch(() => {}); }, []);
+  const itemList = useRef([]);                    // item icons (/items/list.json), picked per folder
+  useEffect(() => { fetch('/items/list.json').then((r) => (r.ok ? r.json() : [])).then((l) => { itemList.current = l; }).catch(() => {}); }, []);
   useEffect(() => {
     if (!ready) return;
     const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYGBgAAAABQABDQottAAAAABJRU5ErkJggg==';
@@ -568,6 +618,19 @@ function SwarmMap({ container }) {
       const now = performance.now();
       for (const n of model.current.nodes) {
         if (n.role === 'you') { if (youImg.current) setImg(api, n.id, '/sprites/you.png'); continue; }
+        if (n.role === 'item') {
+          const L = itemList.current, p = L.length && shown.current.nodes.has(n.id) && api.layout.getPosition(n.id);
+          if (!p) continue;
+          setImg(api, n.id, BLANK);
+          const nm = L[[...n.place].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % L.length];   // same folder, same item
+          let im = strips.get('/items/' + nm);
+          if (!im) { im = new Image(); im.src = '/items/' + encodeURIComponent(nm); strips.set('/items/' + nm, im); }
+          if (!im.complete || !im.naturalWidth) continue;
+          const c = toScreen(p.x, p.y), want = SIZE.item * NODE_R * 2 * ppw / Math.max(im.naturalWidth, im.naturalHeight);
+          const z = want >= 1 ? Math.round(want) : want, w = im.naturalWidth * z, h = im.naturalHeight * z;
+          ctx.drawImage(im, Math.round(c.x - w / 2), Math.round(c.y - h / 2), w, h);
+          continue;
+        }
         if ((n.role !== 'session' && n.role !== 'agent') || !n.ref || !haveSpr) continue;
         const name = S.spriteFor(n.ref, n.role === 'agent'), e = name && SPR[name];
         if (!e) continue;
@@ -650,6 +713,10 @@ function SwarmMap({ container }) {
         if (!p) continue;
         const c = toScreen(p.x, p.y);
         const top = c.y + SIZE[n.role] * NODE_R * ppw + 3;
+        if (n.role === 'item') {                     // the folder's name under its item
+          if (ppw >= 2.5) line(n.name, c.x, top, Math.max(80, 14 * ppw), `600 ${Math.max(12, fs - 4)}px ${FONT}`, C.shared, null);
+          continue;
+        }
         // session: the gap between its tool columns, wider when it has no tools beside it
         const hasTools = n.role === 'session' && model.current.nodes.some((t) => t.role === 'tool' && t.sid === n.ref.id);
         const maxW = Math.max(80, (n.role === 'session' ? (hasTools ? 13 : 20) : AG_GAP - 1.5) * ppw);
@@ -664,10 +731,10 @@ function SwarmMap({ container }) {
         if (lvl && ppw >= 1.5) {   // the bar shows from far out; its number only when zoomed in
           const by = top + rows.length * big * 1.2 + (n.state ? small * 1.2 + 6 : 4);
           const bw = Math.max(44, Math.min(maxW, 12 * ppw)), bh = Math.max(4, ppw * 0.35), bx = c.x - bw / 2;
-          const red = S.config?.ctxRed || 250e3, f = Math.min(1, cx / red);
+          const red = n.ref.live?.ctxLimit || S.config?.ctxRed || 250e3, f = Math.min(1, cx / red);
           ctx.fillStyle = '#34353D'; ctx.fillRect(bx, by, bw, bh);
           ctx.fillStyle = S.CTX_COL[lvl]; ctx.fillRect(bx, by, bw * f, bh);
-          if (ppw >= 5) line(`ctx ${cx >= 1e3 ? Math.round(cx / 1e3) + 'k' : cx}`, c.x, by + bh + 3, maxW, `${small - 1}px ${FONT}`, lvl === 'ok' ? '#A9ABB5' : S.CTX_COL[lvl], null);
+          if (ppw >= 5) line(n.ref.live?.percent != null ? `${n.ref.live.percent}% used` : `ctx ${cx >= 1e3 ? Math.round(cx / 1e3) + 'k' : cx}`, c.x, by + bh + 3, maxW, `${small - 1}px ${FONT}`, lvl === 'ok' ? '#A9ABB5' : S.CTX_COL[lvl], null);
         }
       }
     };
@@ -751,6 +818,7 @@ function SwarmMap({ container }) {
         const api = apiRef.current;
         for (const id of ev.draggedNodeIds || [ev.nodeId]) dragging.current.delete(id);
         for (const id of ev.draggedNodeIds || [ev.nodeId]) {
+          if (anchors.has(sidOf(id))) continue;   // safety net: pinned nodes never record a drag
           const p = api?.layout.getPosition(id);
           if (p) dragged.current.set(id, { x: p.x, y: p.y });
         }

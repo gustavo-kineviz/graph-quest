@@ -14,14 +14,16 @@ GET /config      what the page needs from config.json (models, end command, extr
 GET /cards       side-panel cards from the extras add-on, if any
 GET /sprites/... your characters (config "sprites_dir")
 GET /extras/<tab id>.js  an extra tab's bundle (config "extras_dir")
-GET /sessions    live Claude Code sessions from ~/.claude/sessions/*.json
+GET /sessions    combined Claude and Codex inventory
+GET /inventory   combined sessions plus unavailable engines
                  (name, pid, status busy|idle|waiting, terminal it runs in)
 GET /chat/<id>   recent messages of one session, read from its transcript on demand
 POST /focus/<id> raise the terminal window of a session (wmctrl)
+
 POST /send/<id>  type a reply into the session's kitty window (kitty remote control) or tmux pane;
                  while it works Claude Code queues it for when it can read it
 POST /stop/<id>  press Esc in it: interrupts the current turn
-POST /new        open a new kitty window (minimized) running claude {model, cwd, name}
+POST /new        open a new kitty window (minimized) running the selected CLI {model, cwd, name}
 POST /end/<id>   type the end command (config "end_command", e.g. /exit) into it, then /exit once it finishes
                  (body {"close": false} keeps the window open)
 POST /upload/<id> save a dropped/pasted file (raw body, X-Filename) under
@@ -47,6 +49,10 @@ Without --remote-host nothing beyond localhost is accepted.
 from __future__ import annotations
 
 import argparse
+if __package__:
+    from . import codex_chat, codex_sessions
+else:
+    import codex_chat, codex_sessions
 import hashlib
 import hmac
 import html
@@ -55,8 +61,10 @@ import datetime as dt
 import json
 import os
 import secrets
+import re
 import subprocess
 import sys
+import shutil
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -162,10 +170,46 @@ def _dir(v) -> Path | None:
 
 CFG = _load_config()
 MODELS = [m for m in (CFG.get("models") or DEFAULT_MODELS) if isinstance(m, dict) and m.get("id")]
+CODEX = "codex"
+HOST_LABEL = str(CFG.get("host_label") or "Local")
+if sys.platform.startswith("linux") and shutil.which("codex") and not any(m["id"] == CODEX for m in MODELS):
+    MODELS.append({"id": CODEX, "label": "Codex (CLI default)", "engine": "codex"})
+# Other ways to pay for a chat: a model entry with "provider": "<name>" starts Claude Code against that
+# provider's Anthropic-compatible endpoint, the key read from env_file (or the environment) at launch,
+# never stored in config or passed on a command line. OpenRouter works out of the box.
+PROVIDERS = {"openrouter": {"label": "OpenRouter", "base_url": "https://openrouter.ai/api", "key": "OPENROUTER_API_KEY",
+                            "env_file": "~/.config/agent-harness/openrouter.env"}}
+for _n, _p in (CFG.get("providers") or {}).items():
+    if isinstance(_p, dict):
+        PROVIDERS[_n] = {**PROVIDERS.get(_n, {}), **_p}
+
+
+def provider_env(name: str) -> tuple[dict | None, str]:
+    """Environment for a chat billed through this provider, or (None, why not)."""
+    p = PROVIDERS.get(name)
+    if not p or not p.get("base_url"):
+        return None, f"unknown provider {name!r}"
+    var = p.get("key") or "API_KEY"
+    key = os.environ.get(var, "")
+    f = _dir(p.get("env_file"))
+    if not key and f and f.is_file():
+        for line in f.read_text().splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == var:
+                key = v.strip().strip("'\"")
+    if not key:
+        return None, f"no {var}: put it in {p.get('env_file') or 'the environment'}"
+    env = {"ANTHROPIC_BASE_URL": p["base_url"], "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": ""}
+    if p.get("small_model"):   # background calls (titles, summaries) go to this model instead of a Claude default
+        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = env["ANTHROPIC_SMALL_FAST_MODEL"] = p["small_model"]
+    return env, ""
+
+
 SPRITES_DIR = _dir(CFG.get("sprites_dir")) or Path.home() / ".config/agent-harness/sprites"
 PACKS_DIR = HERE.parent / "sprites"   # bundled CC0 character packs, one folder each (manifest.json + strips)
 SPRITE_PACK = CFG.get("sprite_pack") or ""   # default pack id; empty = your sprites_dir if it has a manifest, else ninja-adventure
 EXTRAS_DIR = _dir(CFG.get("extras_dir"))
+ITEMS_DIR = _dir(CFG.get("items_dir")) or PACKS_DIR / "items"   # item icons for project folders on the map (any *.png)
 CTX_WARN = int(CFG.get("ctx_warn") or 150_000)   # context (tokens) where the map's gauge turns amber
 CTX_RED = int(CFG.get("ctx_red") or 250_000)     # ...and red, with Compact suggested
 TERMINAL_CFG = CFG.get("terminal") or ""   # kitty | tmux | wt; empty = first one installed (new_chat)
@@ -245,7 +289,7 @@ def _alive(pid: int) -> bool:
     return bool(ok) and code.value == 259  # STILL_ACTIVE
 
 
-def live_sessions() -> dict[str, dict]:
+def claude_sessions() -> dict[str, dict]:
     """sid8 -> live session info, from Claude Code's own session files."""
     out = {}
     for f in (CLAUDE / "sessions").glob("*.json"):
@@ -260,7 +304,7 @@ def live_sessions() -> dict[str, dict]:
         if ONLY_CWD and not (d.get("cwd", "") == ONLY_CWD or d.get("cwd", "").startswith(ONLY_CWD + "/")):
             continue
         out[d["sessionId"][:8]] = {
-            "sessionId": d["sessionId"], "pid": pid, "name": d.get("name", ""), "status": d.get("status", ""),
+            "engine": "claude", "sessionId": d["sessionId"], "pid": pid, "name": d.get("name", ""), "status": d.get("status", ""),
             "cwd": d.get("cwd", ""), "kind": d.get("kind", ""), "terminal": term, "kittyPid": kitty,
             "startedAt": d.get("startedAt", 0),
             # `claude --bg` session nobody is attached to: its window was closed, the daemon keeps it running
@@ -268,6 +312,232 @@ def live_sessions() -> dict[str, dict]:
             "canSend": (bool(kitty) and kitty_socket_ok(kitty)) or (term == "tmux" and tmux_pane(pid) is not None),
         }
     return out
+
+
+def _project_history(launches):
+    path = CFG.get("codex_history_cwd")
+    if not path or not isinstance(path,str):
+        return {}
+    directory = str(Path(path).expanduser().resolve())
+    if ONLY_CWD and directory != ONLY_CWD and not directory.startswith(ONLY_CWD+"/"):
+        return {}
+    return codex_chat.project_threads(directory, launches)
+
+
+def closed_marker(key):
+    if not re.fullmatch(r"history-[0-9a-f]{32}", key):
+        raise ValueError("Invalid history key")
+    return HOME / "closed-chats" / key
+
+
+def close_codex(s, confirm):
+    if confirm != "close" or s.get("status") not in ("idle", "unknown") or s.get("attention") in ("inactive","approval"):
+        return 409, {"error":"Wait for the turn or pending approval to finish."}
+    key = s["sessionId"]
+    if s.get("terminal") == "history":
+        history_key = key
+    else:
+        if not s.get("canSend"):
+            return 409, {"error":"Open an empty, idle Codex prompt first."}
+        history_key = s.get("historyKey")
+        code, result = send_codex(s, "/exit", closing=True)
+        if code != 200:
+            return code, result
+        for _ in range(30):
+            if key not in codex_sessions.sessions(HOME, ONLY_CWD):
+                break
+            time.sleep(.1)
+        else:
+            return 409, {"error":"Exit requested. Codex is still open. Check its terminal."}
+    if history_key and s.get("turns"):
+        _private_write(closed_marker(history_key), str(s["turns"]).encode())
+    return 200, {"ok":True}
+
+
+_CODEX_ENDS = {}
+_CODEX_NOTES = {}
+_CODEX_END_LOCK = threading.Lock()
+
+
+def _log_saved(folder, tag, started):
+    # Verify this request's unique receipt in a fresh log. Never return log contents.
+    for path in folder.glob("????-??-??-????.md"):
+        if path.is_symlink() or path.stat().st_mtime < started:
+            continue
+        with path.open(encoding="utf-8") as f:
+            header = f.read(2048).split("---", 2)
+        if len(header) == 3 and "graph_quest_end: " + tag in header[1].splitlines():
+            return True
+    return False
+
+
+def _finish_codex(original, folder, tag, started, limit=1800):
+    sid = original["sessionId"]
+    note = "Auto-close stopped. Check the session log and terminal."
+    try:
+        while time.time() - started < limit:
+            time.sleep(2)
+            row = codex_inventory().get(sid)
+            if not row or any(row.get(k) != original.get(k) for k in ("pid","startedAt","historyKey")):
+                return
+            turns = row.get("turns")
+            if turns is None or turns == original["turns"]:
+                continue
+            if turns != original["turns"] + 1:
+                note = "Another turn started. Session left open."
+                return
+            if row["status"] != "idle" or row.get("attention") in ("inactive","approval"):
+                continue
+            if row.get("attention") or not _log_saved(folder, tag, started):
+                note = "Log not verified. Session left open. Check the last reply."
+                return
+            project = _project_history(codex_sessions.sessions(HOME, ONLY_CWD)).get(sid)
+            if not project or not codex_chat.completed_end(project["thread"], tag):
+                note = "No final sign-off. Session left open."
+                return
+            code, result = close_codex(row, "close")
+            note = "" if code == 200 else result.get("error", note)
+            return
+    finally:
+        with _CODEX_END_LOCK:
+            _CODEX_ENDS.pop(sid, None)
+            if note:
+                _CODEX_NOTES[sid] = note
+
+
+def end_codex(s):
+    sid = s["sessionId"]
+    if not s.get("canLogEnd") or not s.get("canSend") or s["status"] != "idle" or s.get("attention"):
+        return 409, {"error":"An idle connected session is required."}
+    folder = Path(CFG["codex_log_dir"]).expanduser()
+    tag = secrets.token_hex(8)
+    started = time.time()
+    with _CODEX_END_LOCK:
+        if sid in _CODEX_ENDS:
+            return 409, {"error":"Already ending this session."}
+        _CODEX_ENDS[sid] = tag
+        _CODEX_NOTES.pop(sid, None)
+    try:
+        text = f"Write a Markdown session summary in {folder} named YYYY-MM-DD-HHMM.md using local time. Include graph_quest_end: {tag} in the log frontmatter."
+        code, result = send_codex(s, text)
+        if code != 200:
+            with _CODEX_END_LOCK:
+                _CODEX_ENDS.pop(sid,None)
+            return code, result
+        threading.Thread(target=_finish_codex, args=(s, folder, tag, started), daemon=True).start()
+        return 200, {"ok":True}
+    except Exception:
+        with _CODEX_END_LOCK:
+            _CODEX_ENDS.pop(sid,None)
+        raise
+
+
+_resume_lock = threading.Lock()
+_resuming = {}
+
+
+def resumable(row, meta, launches):
+    return (IS_LINUX and Path(row["cwd"]).is_dir() and any(m.get("engine") == "codex" for m in MODELS) and _terminal() == "kitty"
+            and meta.get("status") == "idle" and meta.get("turns")
+            and all(r.get("thread") != row["thread"] for r in launches.values())
+            and bool(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", row["thread"])))
+
+
+def resume_codex(sid):
+    # Resolve again under the lock so simultaneous clicks cannot launch two copies.
+    with _resume_lock:
+        launches = codex_sessions.sessions(HOME, ONLY_CWD)
+        row = _project_history(launches).get(sid)
+        now = time.monotonic()
+        if (not sid.startswith("history-") or not row or sid in launches
+                or _resuming.get(sid, 0) > now
+                or not resumable(row, codex_chat.activity(row), launches)):
+            return 409, {"error": "Thread unavailable or already opening. Refresh and check its status."}
+        code, result = new_chat(next(m["id"] for m in MODELS if m.get("engine") == "codex"), row["cwd"], "", resume_id=row["thread"])
+        if code == 200:
+            _resuming[sid] = now + 15
+        return code, result
+
+
+def focus_codex(s):
+    if s.get("terminal") == "kitty":
+        try:
+            target = _codex_target(s, approval=True)
+            if target and target[0] == "kitty":
+                result = kitty(target[1], "focus-window", "--match", "id:" + target[2])
+                if not result.returncode:
+                    return 200, {"ok": True}
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+    return 409, {"error": "Could not focus this Codex window on this host."}
+
+
+def codex_inventory():
+    rows = {}
+    launches = codex_sessions.sessions(HOME, ONLY_CWD)
+    history = _project_history(launches)
+    for key, r in history.items():
+        if key in launches:
+            continue
+        meta = codex_chat.activity(r)
+        if not meta.get("turns"):
+            continue
+        try:
+            closed = closed_marker(key).read_text() == str(meta["turns"]) and meta["status"] == "idle"
+        except FileNotFoundError:
+            closed = False
+        can_resume = bool(not closed and resumable(r, meta, launches))
+        rows[key] = dict(engine="codex", sessionId=key, closed=closed, canResume=can_resume, cwd=r["cwd"],
+                         startedAt=r["startedAt"], model=r["model"], terminal="history",
+                         canSend=False, readOnly=True, host=HOST_LABEL,
+                         sendReason="Resume on this host to reply here." if can_resume else "View only",
+                         name=meta.pop("name", "Codex · " + key[-6:]), **meta)
+    for key, r in launches.items():
+        meta = codex_chat.activity(history.get(key,r))
+        if r["status"] == "unknown":
+            r = {**r, "status": meta.get("status", "unknown")}
+        pid = r["pid"]
+        term, kpid = terminal_of(pid)
+        available = ((term == "kitty" and kitty_socket_ok(kpid)) or
+                     (term == "tmux" and tmux_pane(pid) is not None))
+        reason = ""
+        if not available:
+            reason = "This terminal cannot receive replies. Use Codex there."
+        elif r["status"] == "waiting":
+            reason = "Answer the pending request in Codex first."
+        elif r["status"] == "busy":
+            reason = "Send when Codex finishes its turn."
+        rows[key] = dict(engine="codex", sessionId=key, pid=pid, cwd=r["cwd"],
+                         name=meta.get("name") or r.get("name") or "Untitled · " + term + " " + str(pid), status=r["status"],
+                         model=r["model"], startedAt=r["startedAt"], terminal=term,
+                         canSend=not reason, readOnly=not available, sendReason=reason,
+                         canFocus=available and term == "kitty", history="activity", host=HOST_LABEL, launchId=r.get("launchId"),
+                         **{k:v for k,v in meta.items() if k not in ("name","status")})
+        if key in history:
+            rows[key]["historyKey"] = "history-" + hashlib.sha256(history[key]["thread"].encode()).hexdigest()[:32]
+        if key in history and CFG.get("codex_log_dir") and meta.get("turns") and available:
+            rows[key].update(canLogEnd=True, endingLog=key in _CODEX_ENDS,
+                             endNote=_CODEX_NOTES.get(key,""))
+        if available and (r["status"] == "busy" or meta.get("attention") == "inactive") and term == "kitty" and _approval_target(rows[key]):
+            rows[key].update(status="waiting", attention="approval", canSend=False,
+                             sendReason="Review the pending approval.")
+    return rows
+
+
+def inventory():
+    rows, failed = {}, []
+    for engine, read in (("claude", claude_sessions), ("codex", codex_inventory)):
+        try:
+            for key, row in read().items():
+                rows[key] = dict(row, host=HOST_LABEL)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            failed.append(engine)
+            print(f"{engine} inventory unavailable: {type(exc).__name__}", flush=True)
+    return rows, failed
+
+
+def live_sessions():
+    return inventory()[0]
 
 
 IS_LINUX = sys.platform.startswith("linux")
@@ -591,6 +861,32 @@ class Handler(BaseHTTPRequestHandler):
         s = live_sessions().get(sid)
         if not s:
             return self._json(404, {"error": "session not running"})
+        if s.get("engine") == "codex":
+            if kind == "focus":
+                return self._json(*focus_codex(s))
+            if kind == "resume" and s.get("canResume"):
+                return self._json(*resume_codex(sid))
+            if kind == "decide":
+                return self._json(*decide_codex(s, txt("token"), txt("decision")))
+            if kind == "end":
+                return self._json(*end_codex(s))
+            if kind == "close" and sid in _CODEX_ENDS:
+                return self._json(409, {"error":"Session log in progress."})
+            if kind == "close":
+                return self._json(*close_codex(s, txt("confirm")))
+            if kind == "restore" and s.get("terminal") == "history":
+                closed_marker(sid).unlink(missing_ok=True)
+                return self._json(200, {"ok":True})
+            if kind != "send":
+                return self._json(409, {"error": "Codex accepts only text replies."})
+            if not s["canSend"]:
+                return self._json(409, {"error": s["sendReason"]})
+            code, response = send_codex(s, txt("text"))
+            if code == 200:
+                codex_chat.sent(s, txt("text").strip())
+            return self._json(code, response)
+        if s.get("readOnly"):
+            return self._json(409, {"error": "Read-only session. Use its terminal."})
         if kind == "focus":
             return self._json(*focus(s))
         if kind == "send":
@@ -614,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, b"forbidden", "text/plain")
         # Page assets (images and scripts load without the key header): same as before for /static.
-        public = self.path in ("/", "/index.html") or self.path.startswith(("/static/", "/sprites/", "/extras/"))
+        public = self.path in ("/", "/index.html") or self.path.startswith(("/static/", "/sprites/", "/extras/", "/items/"))
         if self._remote() and not public and not self._token_ok():
             return self._json(401, {"error": "PIN required"})
         if self.path in ("/", "/index.html"):
@@ -623,7 +919,8 @@ class Handler(BaseHTTPRequestHandler):
             page = (HERE / "index.html").read_text().replace("</head>", meta + "\n</head>", 1)
             self._send(200, page.encode(), "text/html; charset=utf-8")
         elif self.path == "/config":
-            self._json(200, {"endCommand": END_COMMAND, "models": MODELS,
+            self._json(200, {"endCommand": END_COMMAND,
+                             "models": [{**m, "via": "Codex" if m.get("engine") == "codex" else PROVIDERS.get(m.get("provider") or "", {}).get("label", "")} for m in MODELS],
                              "tabs": [{"id": t["id"], "label": t["label"]} for t in EXTRA_TABS],
                              "agentSprites": CFG.get("agent_sprites") or {},
                              "ctxWarn": CTX_WARN, "ctxRed": CTX_RED})
@@ -633,6 +930,10 @@ class Handler(BaseHTTPRequestHandler):
             name = self.path[len("/extras/"):].split("?")[0]
             scripts = {t["id"] + ".js": t["script"] for t in EXTRA_TABS}  # only tab bundles, never extras.py
             self._file(EXTRAS_DIR if name in scripts else None, scripts.get(name, ""))
+        elif self.path.split("?")[0] == "/items/list.json":
+            self._json(200, sorted(f.name for f in ITEMS_DIR.glob("*.png")) if ITEMS_DIR.is_dir() else [])
+        elif self.path.startswith("/items/"):
+            self._file(ITEMS_DIR, self.path[len("/items/"):].split("?")[0])
         elif self.path.split("?")[0] == "/sprites/packs.json":
             self._json(200, _sprite_packs())
         elif self.path.split("?")[0] == "/sprites/mixed/manifest.json":
@@ -653,12 +954,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(*EXTRA_ROUTES[u.path](parse_qs(u.query)))
             except Exception as e:  # noqa: BLE001 - an add-on must not take the server down
                 self._json(500, {"error": f"extras: {e}"})
+        elif self.path == "/inventory":
+            rows, failed = inventory()
+            self._json(200, {"sessions": rows, "failed": failed})
         elif self.path == "/sessions":
             self._json(200, live_sessions())
         elif self.path.startswith("/chat/"):
             if not self._token_ok():
                 return self._json(403, {"error": "forbidden"})
             s = live_sessions().get(self.path[len("/chat/"):])
+            if s and s.get("engine") == "codex":
+                launches = codex_sessions.sessions(HOME, ONLY_CWD)
+                row = launches.get(s["sessionId"], {})
+                project = _project_history(launches).get(s["sessionId"])
+                chat = codex_chat.chat(row, project=project) if project else codex_chat.chat(row)
+                if chat.get("linked") and (chat.get("working") or chat.get("attention")=="inactive" or s["status"]=="waiting"):
+                    _check_approval(s, chat)
+                return self._json(200, chat)
             self._json(200, chat_items(s["sessionId"]) if s else {"items": [], "pending": None})
         elif self.path.startswith("/static/"):
             self._static(self.path[len("/static/"):].split("?")[0])
@@ -767,7 +1079,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def focus(s: dict) -> tuple[int, dict]:
     """Bring the session's terminal window to the front (kitty only)."""
-    import shutil
     if s["terminal"] != "kitty":
         return 409, {"error": f"runs in {s['terminal']}, no window to raise from here"}
     if s["canSend"]:
@@ -790,7 +1101,6 @@ def focus(s: dict) -> tuple[int, dict]:
 
 def _terminal() -> str:
     """config "terminal", else the first one found: kitty, tmux, Windows Terminal."""
-    import shutil
     if TERMINAL_CFG:
         return TERMINAL_CFG
     for t, exe in (("kitty", "kitty"), ("tmux", "tmux"), ("wt", "wt")):
@@ -799,27 +1109,47 @@ def _terminal() -> str:
     return ""
 
 
-def new_chat(model: str, cwd: str, name: str) -> tuple[int, dict]:
-    """Start Claude Code with the chosen model in a folder under $HOME, in the background:
+def new_chat(model: str, cwd: str, name: str, *, resume_id="") -> tuple[int, dict]:
+    """Start a provider CLI with the chosen model in a folder under $HOME, in the background:
     kitty (minimized window), tmux (detached session) or Windows Terminal (new tab)."""
-    import shutil
-    if model not in {m["id"] for m in MODELS}:
+    entry = next((m for m in MODELS if m["id"] == model), None)
+    if not entry:
         return 400, {"error": "unknown model"}
+    extra: dict = {}
+    if entry.get("provider"):
+        if entry.get("engine", "claude") != "claude" or _terminal() != "kitty":
+            return 409, {"error": "Custom endpoints require Claude Code in kitty."}
+        extra, why = provider_env(entry["provider"])
+        if extra is None:
+            return 409, {"error": why}
     home = Path.home().resolve()
     d = Path(os.path.expanduser(cwd.strip() or str(home))).resolve()
     if not d.is_dir() or (d != home and home not in d.parents):
         return 400, {"error": "folder must exist and be inside your home folder"}
     exe = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
     name = " ".join(name.split())[:60]
-    claude = [exe, "--model", model] + (["--name", name] if name else [])
+    # The name doubles as the first message, so the chat starts already on topic.
+    launch = [exe, "--model", model] + (["--name", name, name] if name else [])
+    if entry.get("engine") == "codex":
+        binary = shutil.which("codex")
+        if not IS_LINUX or not binary:
+            return 409, {"error": "Codex requires Linux and codex on PATH."}
+        extra = {"GRAPH_QUEST_NAME": name, "GRAPH_QUEST_LAUNCH": secrets.token_hex(12),
+                 "AGENT_HARNESS_DIR": str(HOME)}
+        if os.environ.get("CODEX_HOME"):
+            extra["CODEX_HOME"] = os.environ["CODEX_HOME"]
+        launch = [sys.executable, str(Path(codex_sessions.__file__).resolve()), "launch", binary, model, resume_id, name]
+    elif resume_id or entry.get("engine", "claude") != "claude":
+        return 400, {"error": "Unsupported engine or resume request."}
     term = _terminal()
     if term == "kitty":
         cmd = (["open", "-na", "kitty", "--args"] if IS_MAC else ["kitty", "--detach"]) + \
-              ["--start-as=minimized", "--directory", str(d)] + claude
+              ([] if resume_id else ["--start-as=minimized"]) + ["--directory", str(d)] + launch
     elif term == "tmux":
-        cmd = ["tmux", "new-session", "-d", "-c", str(d)] + claude
+        # tmux takes the env from its server, not from us: pass it with -e (a short-lived argument)
+        cmd = ["tmux", "new-session", "-d", "-c", str(d)] + sum((["-e", f"{k}={v}"] for k, v in extra.items()), []) + launch
     elif term == "wt":
-        cmd = ["wt", "-w", "0", "new-tab", "-d", str(d)] + claude
+        cmd = ["wt", "-w", "0", "new-tab", "-d", str(d)] + launch
     else:
         return 409, {"error": "no terminal found: install kitty or tmux, or set \"terminal\" in config.json"}
     # Linux: own systemd scope, so restarting a viewer service doesn't take the new window with it.
@@ -827,10 +1157,10 @@ def new_chat(model: str, cwd: str, name: str) -> tuple[int, dict]:
         cmd = ["systemd-run", "--user", "--scope", "--quiet", "--collect"] + cmd
     try:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         **({} if IS_WIN else {"start_new_session": True}))
+                         env={**os.environ, **extra}, **({} if IS_WIN else {"start_new_session": True}))
     except OSError as e:
         return 500, {"error": f"could not open {term}: {e}"}
-    return 200, {"ok": True, "cwd": str(d), "terminal": term}
+    return 200, {"ok": True, "launchId": extra.get("GRAPH_QUEST_LAUNCH"), "engine": entry.get("engine", "claude"), "cwd": str(d), "terminal": term, "provider": entry.get("provider") or ""}
 
 
 def save_upload(name: str, data: bytes) -> tuple[int, dict]:
@@ -849,6 +1179,212 @@ def save_upload(name: str, data: bytes) -> tuple[int, dict]:
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     return 200, {"path": str(path)}
+
+
+# Codex's hooks may be unavailable. An idle hook alone cannot distinguish the
+# prompt from a menu, a partial draft, or a terminal that has changed owners.
+_CODEX_INPUT = threading.Lock()
+
+
+def _foreground_codex(pid: int) -> bool:
+    """The registry launcher execs either Codex directly or its Node launcher."""
+    procs = [pid]
+    if _name(pid) == "node":
+        children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+        procs = [int(p) for p in children]
+    for p in procs:
+        if _name(p) != "codex":
+            continue
+        fields = Path(f"/proc/{p}/stat").read_text().rsplit(")", 1)[1].split()
+        if fields[2] == fields[5] and int(fields[5]) > 0:  # process group == tty foreground group
+            return True
+    return False
+
+
+def _codex_target(s, approval=False):
+    """Resolve from the registry on every write. Never accept pane IDs from a client."""
+    row = codex_sessions.sessions(HOME, ONLY_CWD).get(s["sessionId"])
+    pid = s["pid"]
+    if (not row or row["pid"] != pid or row["startedAt"] != s["startedAt"]
+            or row["status"] not in (("waiting","busy","unknown","idle") if approval else ("idle","unknown")) or not _foreground_codex(pid)):
+        return None
+    term, kpid = terminal_of(pid)
+    if term == "kitty" and kitty_socket_ok(kpid):
+        window = kitty_window(kpid, pid)
+        if window is not None:
+            return term, kpid, str(window)
+    if term == "tmux":
+        pane = tmux_pane(pid)
+        if pane:
+            return term, 0, pane
+    return None
+
+
+# Only the visible, single-line, untruncated Codex command dialog is supported.
+# Never send a generic Enter or a persistent permission. A fresh match is
+# mandatory at decision time, including the process, window and prompt.
+_PROMPT_SECRET = secrets.token_bytes(32)
+_PROMPTS = {}
+
+
+def _command_dialog(screen):
+    lines = [line.strip() for line in re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", screen).rstrip().splitlines()]
+    marker = "Would you like to run the following command?"
+    if marker not in lines:
+        return None
+    lines = lines[len(lines)-1-lines[::-1].index(marker):]
+    if not (len(lines) == 14 and lines[4].startswith("Reason:") and
+            lines[6].startswith("$ ") and not any(lines[i] for i in (1,3,5,7,8,12)) and
+            lines[9] == "› 1. Yes, proceed (y)" and lines[10].startswith("2. Yes, and") and
+            lines[11].startswith("3. No,") and "(esc)" in lines[11] and
+            lines[13].lower().startswith("press enter to confirm") and "esc to cancel" in lines[13].lower()):
+        return None
+    detail = "\n".join(lines[i] for i in (2,4,6) if lines[i])
+    if any(x in detail.casefold() for x in ("…", "...", "private/", "password",
+                                           "authorization:", "token=", "secret=", "api_key=")):
+        return None
+    if any(not c.isprintable() and c != "\n" for c in detail):
+        return None
+    return detail
+
+
+def _approval_target(s):
+    if s["terminal"] != "kitty":
+        return None
+    try:
+        target = _codex_target(s, approval=True)
+        if not target or target[0] != "kitty":
+            return None
+        result = kitty(target[1], "get-text", "--match", "id:" + target[2])
+        if result.returncode:
+            return None
+        detail = _command_dialog(result.stdout)
+        if detail:
+            signature = hmac.digest(_PROMPT_SECRET, repr((s["pid"],s["startedAt"],target,detail)).encode(), "sha256")
+            return target, signature, detail
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _check_approval(s, chat):
+    sid = s["sessionId"]
+    with _CODEX_INPUT:
+        match = _approval_target(s)
+        if not match:
+            _PROMPTS.pop(sid, None)
+            return
+        target, signature, detail = match
+        prior = _PROMPTS.get(sid)
+        if not prior or prior[0] != signature or prior[2] < time.monotonic():
+            _PROMPTS[sid] = (signature, secrets.token_hex(20), time.monotonic()+90)
+        chat.update(working=False, attention="approval",
+                    pending=dict(token=_PROMPTS[sid][1], name="Run command on this host?", input=detail))
+
+
+def decide_codex(s, token, decision):
+    conflict = 409, {"error":"This request changed. Review it again."}
+    with _CODEX_INPUT:
+        prior = _PROMPTS.get(s["sessionId"])
+        if (decision not in ("accept","decline") or not prior or prior[2] < time.monotonic()
+                or not hmac.compare_digest(prior[1].encode(), token.encode())):
+            return conflict
+        _PROMPTS.pop(s["sessionId"], None)
+        match = _approval_target(s)
+        if not match or match[1] != prior[0]:
+            return conflict
+        target = match[0]
+        try:
+            answer = kitty(target[1], "send-text", "--match", "id:" + target[2],
+                           "--stdin", stdin="y" if decision == "accept" else "\x1b")
+            if not answer.returncode:
+                return 200, {"ok":True}
+        except (OSError,subprocess.SubprocessError):
+            pass
+        return conflict
+
+
+def _codex_ready(target, pasted=""):
+    """Inspect the cursor and prompt marker only. No screen data leaves this check."""
+    term, kpid, dest = target
+    if term == "kitty":
+        result = kitty(kpid, "get-text", "--match", "id:" + dest, "--add-cursor")
+        if result.returncode:
+            return False
+        screen, sep, cursor = result.stdout.rpartition("\x1b[?25h")
+        pos = re.match(r"\x1b\[(\d+);(\d+)H", cursor)
+        if not sep or not pos:
+            return False
+        y, x = (int(v) - 1 for v in pos.groups())
+        lines = screen.split("\n")
+    else:
+        info = tmux("display-message", "-p", "-t", dest,
+                    "#{cursor_x} #{cursor_y} #{pane_in_mode} #{cursor_flag}")
+        if info.returncode:
+            return False
+        x, y, mode, visible = map(int, info.stdout.split())
+        if mode or not visible:
+            return False
+        result = tmux("capture-pane", "-p", "-t", dest, "-S", "0" if pasted else str(y), "-E", str(y))
+        if result.returncode:
+            return False
+        lines = result.stdout.split("\n")
+        if not pasted:
+            y = 0
+    if not 0 <= y < len(lines):
+        return False
+    if not pasted:
+        return x == 2 and lines[y].rstrip() == "› Ask Codex to do anything"
+    # Multiline/long replies can wrap. Walk up through indented continuation
+    # lines only, never submit if the composer has disappeared.
+    end = y + 1
+    while y > 0 and (not lines[y].strip() or lines[y].startswith("  ")):
+        y -= 1
+    if not lines[y].startswith("› ") or lines[y].rstrip() == "› Ask Codex to do anything":
+        return False
+    # Wrapping adds margins and can split a word across multiple rows.
+    shown = "".join(lines[y:end])[2:]
+    return "".join(shown.split()) == "".join(pasted.split())
+
+
+def _paste_codex(target, text):
+    term, kpid, dest = target
+    if term == "kitty":
+        return kitty(kpid, "send-text", "--match", "id:" + dest, "--bracketed-paste",
+                     "enable", "--stdin", stdin=text).returncode == 0
+    buffer = "codex-" + secrets.token_hex(10)
+    if tmux("load-buffer", "-b", buffer, "-", stdin=text).returncode:
+        return False
+    try:
+        return tmux("paste-buffer", "-p", "-r", "-b", buffer, "-t", dest).returncode == 0
+    finally:
+        tmux("delete-buffer", "-b", buffer)
+
+
+def send_codex(s, text, *, closing=False):
+    if any((not c.isprintable() and c not in "\n\u200d") for c in text):
+        return 400, {"error": "Use plain text without control characters."}
+    text = text.strip()
+    if not text or (text.startswith(("/", "!")) and not (closing and text == "/exit")):
+        return 400, {"error": "Send a message. Use the terminal for commands."}
+    with _CODEX_INPUT:
+        try:
+            target = _codex_target(s)
+            if not target or not _codex_ready(target):
+                return 409, {"error": "Open the empty Codex prompt first. Check for a draft or dialog."}
+            if not _paste_codex(target, text):
+                return 409, {"error": "Unable to paste into Codex. Check the terminal."}
+            time.sleep(0.15)
+            if _codex_target(s) != target or not _codex_ready(target, pasted=text):
+                return 409, {"error": "Check the terminal. The message may be pasted but was not submitted."}
+            term, kpid, dest = target
+            result = (kitty(kpid, "send-text", "--match", "id:" + dest, "--stdin", stdin="\r")
+                      if term == "kitty" else tmux("send-keys", "-t", dest, "Enter"))
+            if not result.returncode:
+                return 200, {"ok": True}
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+            pass
+        return 409, {"error": "Could not confirm delivery. Check the Codex terminal."}
 
 
 def send(s: dict, text: str) -> tuple[int, dict]:
@@ -884,9 +1420,39 @@ def send(s: dict, text: str) -> tuple[int, dict]:
 
 
 ENDING: set[str] = set()   # sid8s whose End session is running; closed once it finishes
+ENDING_FILE = HOME / "ending.json"   # the same, on disk: a service restart picks the wait back up
 
 
-def close_after_end(sid: str, limit: float = 1800) -> None:
+def _ending_load() -> dict:
+    try:
+        return json.loads(ENDING_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _ending_save(sid: str, entry: dict | None) -> None:
+    with ENDING_LOCK:
+        d = _ending_load()
+        if entry is None:
+            d.pop(sid, None)
+        else:
+            d[sid] = entry
+        ENDING_FILE.write_text(json.dumps(d))
+
+
+ENDING_LOCK = threading.Lock()
+
+
+def resume_endings() -> None:
+    """On start: keep waiting to close the windows whose End session began before a restart."""
+    for sid, e in _ending_load().items():
+        if time.time() - e.get("t0", 0) < 1800:
+            threading.Thread(target=close_after_end, args=(sid, e.get("after"), e.get("t0")), daemon=True).start()
+        else:
+            _ending_save(sid, None)
+
+
+def close_after_end(sid: str, after: str | None = None, t0: float | None = None, limit: float = 1800) -> None:
     """After End session: wait until the session ran the end command and is idle again, then
     type /exit so its window closes. If the last reply asks something ("...?") it waits for the
     next turn instead, and a permission prompt (status waiting) is never answered."""
@@ -896,8 +1462,9 @@ def close_after_end(sid: str, limit: float = 1800) -> None:
     try:
         # Done = idle, and the newest reply is newer than the last one we judged. Read from the
         # transcript, so a turn that starts and ends between two polls is not missed.
-        t0 = time.time()
-        after = dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        t0 = t0 or time.time()
+        after = after or dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        _ending_save(sid, {"after": after, "t0": t0})
         while time.time() - t0 < limit:
             time.sleep(2)
             s = live_sessions().get(sid)
@@ -911,11 +1478,13 @@ def close_after_end(sid: str, limit: float = 1800) -> None:
                 continue
             if last.get("text", "").rstrip().endswith("?"):
                 after = last["ts"]  # it asked you something: close after the next reply
+                _ending_save(sid, {"after": after, "t0": t0})
                 continue
             send(s, "/exit")
             return
     finally:
         ENDING.discard(sid)
+        _ending_save(sid, None)
 
 
 def _clear_keys(s: dict) -> str:
@@ -971,6 +1540,7 @@ def main() -> None:
     PORT = a.port
     END_COMMAND = a.end_command
     load_extras()
+    resume_endings()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     srv.daemon_threads = True
     print(f"Graph Quest on http://127.0.0.1:{a.port}/  (events: {LOG}, config: {CONFIG_FILE if CONFIG_FILE.is_file() else 'none'})", flush=True)
